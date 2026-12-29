@@ -1,6 +1,7 @@
 package com.example.composebuilder.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
@@ -48,8 +49,53 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
 
     val selected: UiNode get() = draftRoot.find(selectedId) ?: draftRoot
 
+    private val undoStack = mutableStateListOf<UiNode>()
+    private val redoStack = mutableStateListOf<UiNode>()
+    val canUndo get() = undoStack.isNotEmpty()
+    val canRedo get() = redoStack.isNotEmpty()
+
+    /** Bumped on undo/redo so property fields reload. */
+    var stamp by mutableStateOf(0)
+        private set
+
+    fun undo() {
+        stamp++
+        if (!canUndo) return
+        redoStack.add(draftRoot)
+        restore(undoStack.removeAt(undoStack.lastIndex))
+    }
+
+    fun redo() {
+        stamp++
+        if (!canRedo) return
+        undoStack.add(draftRoot)
+        restore(redoStack.removeAt(redoStack.lastIndex))
+    }
+
+    fun duplicate() {
+        val node = selected
+        val parent = draftRoot.parentOf(node.id) ?: return
+        fun fresh(n: UiNode): UiNode = n.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            children = n.children.map { fresh(it) }
+        )
+        val copy = fresh(node)
+        val index = parent.children.indexOfFirst { it.id == node.id } + 1
+        commit(draftRoot.insert(parent.id, index, copy))
+        selectedId = copy.id
+    }
+
     private fun commit(root: UiNode) {
-        draftRoot = root.sanitized()
+        val next = root.sanitized()
+        if (next == draftRoot) return
+        undoStack.add(draftRoot)
+        if (undoStack.size > 100) undoStack.removeAt(0)
+        redoStack.clear()
+        restore(next)
+    }
+
+    private fun restore(root: UiNode) {
+        draftRoot = root
         if (draftRoot.find(selectedId) == null) selectedId = draftRoot.id
         saved["draft"] = toJson()
     }
@@ -85,6 +131,11 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
 
     fun edit(id: String, transform: (UiNode) -> UiNode) =
         commit(draftRoot.update(id, transform))
+
+    fun applyTemplate(root: UiNode) {
+        commit(root)
+        selectedId = draftRoot.id
+    }
 
     fun generatePreview() {
         previewRoot = draftRoot
