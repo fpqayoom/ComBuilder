@@ -13,7 +13,11 @@ enum class NodeType(val isContainer: Boolean) {
     Text(false),
     Button(false),
     Spacer(false),
-    Image(false)
+    Image(false),
+    TextField(false),
+    Switch(false),
+    Checkbox(false),
+    Divider(false)
 }
 
 /** Applied strictly in list order by both the renderer and the code generator. */
@@ -36,6 +40,12 @@ sealed interface ModifierOp {
 
     @Serializable @SerialName("height")
     data class Height(val dp: Int = 48) : ModifierOp
+
+    @Serializable @SerialName("corner")
+    data class CornerRadius(val dp: Int = 12) : ModifierOp
+
+    @Serializable @SerialName("border")
+    data class Border(val dp: Int = 1, val hex: String = "#6750A4") : ModifierOp
 
     /** Valid only when the parent is a Row or Column. */
     @Serializable @SerialName("weight")
@@ -65,4 +75,6 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.Column, NodeType.Card -> UiNode(type, spacing = 8)
     NodeType.Row -> UiNode(type, spacing = 8)
     NodeType.Box -> UiNode(type)
+    NodeType.TextField -> UiNode(type, text = "Label")
+    NodeType.Switch, NodeType.Checkbox, NodeType.Divider -> UiNode(type)
 }
