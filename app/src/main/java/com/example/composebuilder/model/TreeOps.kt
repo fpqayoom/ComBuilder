@@ -61,6 +61,8 @@ fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
             is ModifierOp.Padding -> op.copy(dp = op.dp.coerceIn(0, 500))
             is ModifierOp.Width -> op.copy(dp = op.dp.coerceIn(0, 2000))
             is ModifierOp.Height -> op.copy(dp = op.dp.coerceIn(0, 2000))
+            is ModifierOp.CornerRadius -> op.copy(dp = op.dp.coerceIn(0, 200))
+            is ModifierOp.Border -> op.copy(dp = op.dp.coerceIn(1, 50))
             else -> op
         }
     },
