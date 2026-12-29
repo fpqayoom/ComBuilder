@@ -12,6 +12,14 @@ object CodeGenerator {
     private class Writer {
         val imports = sortedSetOf<String>()
         val out = StringBuilder()
+        var states = 0
+
+        fun state(level: Int, prefix: String, initial: String): String {
+            use("runtime.getValue", "runtime.setValue", "runtime.mutableStateOf", "runtime.remember")
+            val name = "$prefix${++states}"
+            line(level, "var $name by remember { mutableStateOf($initial) }")
+            return name
+        }
 
         fun use(vararg names: String) {
             names.forEach { imports.add("androidx.compose.$it") }
@@ -87,6 +95,13 @@ object CodeGenerator {
                     is ModifierOp.Height -> {
                         use("foundation.layout.height"); ".height(${dp(op.dp)})"
                     }
+                    is ModifierOp.CornerRadius -> {
+                        use("ui.draw.clip", "foundation.shape.RoundedCornerShape")
+                        ".clip(RoundedCornerShape(${dp(op.dp)}))"
+                    }
+                    is ModifierOp.Border -> parseHex(op.hex)?.let {
+                        use("foundation.border"); ".border(${dp(op.dp)}, ${color(it)})"
+                    }
                     is ModifierOp.Weight -> ".weight(${op.value}f)"
                 }
             }.toMutableList()
@@ -160,6 +175,25 @@ object CodeGenerator {
                     use("foundation.layout.Spacer")
                     if (modifier == null) use("ui.Modifier")
                     call("Spacer", listOf(modifier ?: "modifier = Modifier"), level)
+                }
+                NodeType.Divider -> {
+                    use("material3.HorizontalDivider")
+                    call("HorizontalDivider", listOfNotNull(modifier), level)
+                }
+                NodeType.TextField -> {
+                    use("material3.OutlinedTextField", "material3.Text")
+                    val v = state(level, "value", "\"\"")
+                    val args = listOfNotNull(
+                        "value = $v", "onValueChange = { $v = it }",
+                        "label = { Text(\"${escape(node.text)}\") }", modifier
+                    )
+                    call("OutlinedTextField", args, level)
+                }
+                NodeType.Switch, NodeType.Checkbox -> {
+                    use("material3.${node.type.name}")
+                    val v = state(level, "checked", "false")
+                    val args = listOfNotNull("checked = $v", "onCheckedChange = { $v = it }", modifier)
+                    call(node.type.name, args, level)
                 }
                 NodeType.Image -> {
                     use("foundation.layout.Box", "ui.Alignment", "material3.Text")
