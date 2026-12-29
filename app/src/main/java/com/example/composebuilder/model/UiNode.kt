@@ -126,6 +126,11 @@ data class UiNode(
     val arrange: Int = 0,
     /** Screen opened when a button or chip is tapped. */
     val target: String = "",
+    val align: Int = 0,
+    val weight: Int = 0,
+    val family: Int = 0,
+    val letterSpacing: Int = 0,
+    val lineHeight: Int = 0,
     val modifiers: List<ModifierOp> = emptyList(),
     val children: List<UiNode> = emptyList()
 )
@@ -163,4 +168,4 @@ fun newNode(type: NodeType): UiNode = when (type) {
 }
 
 @Serializable
-data class Page(val name: String, val root: UiNode)
+data class Page(val name: String, val root: UiNode, val code: String? = null)

@@ -2,6 +2,9 @@
 
 package com.example.composebuilder.ui
 
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import androidx.compose.foundation.layout.Box
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
@@ -31,6 +34,8 @@ fun BuilderApp(vm: BuilderViewModel) {
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var inspecting by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
@@ -51,9 +56,31 @@ fun BuilderApp(vm: BuilderViewModel) {
         ActivityResultContracts.CreateDocument("application/json")
     ) { write(it, vm.toJson()) }
 
-    val exportCode = rememberLauncherForActivityResult(
+    val exportScreen = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { write(it, vm.generatedCode.ifEmpty { vm.code() }) }
+    ) { write(it, vm.screenCode()) }
+
+    val exportZip = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            val files = vm.exportFiles()
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ZipOutputStream(context.contentResolver.openOutputStream(uri, "wt")!!).use { zip ->
+                            files.forEach { (name, code) ->
+                                zip.putNextEntry(ZipEntry(name))
+                                zip.write(code.toByteArray())
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                }
+                toast(if (result.isSuccess) "Exported" else "Could not export")
+            }
+        }
+    }
 
     val openProject = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -69,46 +96,71 @@ fun BuilderApp(vm: BuilderViewModel) {
         }
     }
 
+    
     Autosave(vm)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Compose Builder", maxLines = 1) },
-                actions = {
-                    TextButton(onClick = { openProject.launch(arrayOf("*/*")) }) { Text("Open") }
-                    TextButton(onClick = { saveProject.launch("design.json") }) { Text("Save") }
-                    Button(onClick = { vm.generatePreview(); tab = 1 }) {
-                        Text("Generate Preview")
-                    }
-                }
-            )
-        }
-    ) { insets ->
-        Column(Modifier.padding(insets).fillMaxSize()) {
-            PrimaryTabRow(selectedTabIndex = tab) {
-                listOf("Canvas", "Preview", "Code").forEachIndexed { i, title ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
-                }
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            ComponentDrawer { type ->
+                vm.add(type)
+                tab = 0
+                scope.launch { drawer.close() }
             }
-            val preview = vm.previewRoot
-            when {
-                tab == 0 -> DesignScreen(vm) { inspecting = true }
-                preview == null -> Text("Tap Generate Preview first.", Modifier.padding(16.dp))
-                tab == 1 -> PreviewPane(vm.previewPages)
-                else -> Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.padding(8.dp)) {
-                        Button(onClick = {
-                            context.getSystemService(ClipboardManager::class.java)
-                                .setPrimaryClip(ClipData.newPlainText("kt", vm.generatedCode))
-                            toast("Copied")
-                        }) { Text("Copy") }
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = { exportCode.launch("GeneratedScreen.kt") }) {
-                            Text("Export .kt")
+        }
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(vm.pages[vm.current].name, maxLines = 1) },
+                    navigationIcon = {
+                        TextButton(onClick = { scope.launch { drawer.open() } }) { Text("☰") }
+                    },
+                    actions = {
+                        TextButton(onClick = vm::undo, enabled = vm.canUndo) { Text("↶") }
+                        TextButton(onClick = vm::redo, enabled = vm.canRedo) { Text("↷") }
+                        Button(onClick = { vm.generatePreview(); tab = 3 }) { Text("▶ Run") }
+                        Box {
+                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                val actions = listOf<Pair<String, () -> Unit>>(
+                                    "Open project" to { openProject.launch(arrayOf("*/*")) },
+                                    "Save project" to { saveProject.launch("design.json") },
+                                    "Export this screen (.kt)" to {
+                                        exportScreen.launch("${vm.pages[vm.current].name}Screen.kt")
+                                    },
+                                    "Export all screens (.zip)" to { exportZip.launch("screens.zip") }
+                                )
+                                actions.forEach { (label, action) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = { menu = false; action() }
+                                    )
+                                }
+                            }
                         }
                     }
-                    CodeView(vm.generatedCode, Modifier.weight(1f))
+                )
+            }
+        ) { insets ->
+            Column(Modifier.padding(insets).fillMaxSize()) {
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    listOf("Design", "Tree", "Code", "Preview").forEachIndexed { i, title ->
+                        Tab(
+                            selected = tab == i,
+                            onClick = { if (i == 3) vm.generatePreview(); tab = i },
+                            text = { Text(title) }
+                        )
+                    }
+                }
+                when (tab) {
+                    0, 1 -> DesignScreen(vm, tree = tab == 1) { inspecting = true }
+                    2 -> {
+                        ScreenBar(vm)
+                        CodeEditor(vm, Modifier.weight(1f))
+                    }
+                    else -> PreviewPane(vm.previewPages)
                 }
             }
         }

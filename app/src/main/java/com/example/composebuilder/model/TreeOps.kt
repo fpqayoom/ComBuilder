@@ -56,6 +56,11 @@ fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
     progress = progress.coerceIn(0, 100),
     maxLines = maxLines.coerceIn(0, 100),
     arrange = arrange.coerceIn(0, 3),
+    align = align.coerceIn(0, 3),
+    weight = weight.coerceIn(0, 900),
+    family = family.coerceIn(0, 3),
+    letterSpacing = letterSpacing.coerceIn(0, 50),
+    lineHeight = lineHeight.coerceIn(0, 200),
     modifiers = modifiers.mapNotNull { op ->
         when (op) {
             is ModifierOp.Weight ->

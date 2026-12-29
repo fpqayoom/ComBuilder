@@ -20,7 +20,7 @@ private val tokens = Regex(
     """("(?:\\.|[^"\\])*")|(@\w+)|\b(package|import|private|fun|var|by)\b|\b(\d[\w.]*)"""
 )
 
-private fun highlight(code: String) = buildAnnotatedString {
+internal fun highlight(code: String) = buildAnnotatedString {
     append(code)
     val colors = listOf(0xFF2E7D32, 0xFF8D6E00, 0xFF7B1FA2, 0xFF1565C0)
     tokens.findAll(code).forEach { match ->

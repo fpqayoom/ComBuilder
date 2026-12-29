@@ -10,6 +10,20 @@ import java.util.Locale
 object CodeGenerator {
     fun generate(pages: List<Page>): String = Writer(pages.size > 1).file(pages)
 
+    /** One self-contained file for a single screen. */
+    fun screen(page: Page): String = Writer(true).screenFile(page)
+
+    fun navigation(pages: List<Page>): String = buildString {
+        append("package com.example.generated\n\n")
+        listOf("Composable", "getValue", "mutableStateOf", "remember", "setValue")
+            .forEach { append("import androidx.compose.runtime.$it\n") }
+        append("\n@Composable\nfun AppNavigation() {\n")
+        append("    var screen by remember { mutableStateOf(\"${pages[0].name}\") }\n")
+        append("    val navigate: (String) -> Unit = { screen = it }\n    when (screen) {\n")
+        pages.forEach { append("        \"${it.name}\" -> ${it.name}Screen(navigate)\n") }
+        append("    }\n}\n")
+    }
+
     private class Writer(private val multi: Boolean) {
         fun click(node: UiNode) =
             if (multi && node.target.isNotEmpty()) "onClick = { navigate(\"${node.target}\") }"
@@ -32,6 +46,23 @@ object CodeGenerator {
 
         fun line(level: Int, text: String) {
             out.append("    ".repeat(level)).append(text).append('\n')
+        }
+
+        fun screenFile(page: Page): String {
+            use("runtime.Composable", "material3.MaterialTheme", "ui.tooling.preview.Preview")
+            line(0, "@Composable")
+            line(0, "fun ${page.name}Screen(navigate: (String) -> Unit = {}) {")
+            node(page.root, 1)
+            line(0, "}")
+            line(0, "")
+            line(0, "@Preview(showBackground = true)")
+            line(0, "@Composable")
+            line(0, "private fun ${page.name}ScreenPreview() {")
+            line(1, "MaterialTheme { ${page.name}Screen() }")
+            line(0, "}")
+            val body = out.toString()
+            return "package com.example.generated\n\n" +
+                imports.joinToString("") { "import $it\n" } + "\n" + body
         }
 
         fun file(pages: List<Page>): String {
@@ -208,9 +239,22 @@ object CodeGenerator {
                 "text = \"${escape(node.text)}\"",
                 "fontSize = ${node.fontSize}.sp",
                 parseHex(node.textColor)?.let { "color = ${color(it)}" },
-                if (node.bold) {
+                if (node.bold && node.weight == 0) {
                     use("ui.text.font.FontWeight"); "fontWeight = FontWeight.Bold"
                 } else null,
+                if (node.weight > 0) {
+                    use("ui.text.font.FontWeight"); "fontWeight = FontWeight(${node.weight})"
+                } else null,
+                if (node.align > 0) {
+                    use("ui.text.style.TextAlign")
+                    "textAlign = TextAlign.${listOf("Start", "Center", "End")[node.align - 1]}"
+                } else null,
+                if (node.family > 0) {
+                    use("ui.text.font.FontFamily")
+                    "fontFamily = FontFamily.${listOf("Serif", "Monospace", "Cursive")[node.family - 1]}"
+                } else null,
+                if (node.letterSpacing > 0) "letterSpacing = ${node.letterSpacing}.sp" else null,
+                if (node.lineHeight > 0) "lineHeight = ${node.lineHeight}.sp" else null,
                 if (node.italic) {
                     use("ui.text.font.FontStyle"); "fontStyle = FontStyle.Italic"
                 } else null,

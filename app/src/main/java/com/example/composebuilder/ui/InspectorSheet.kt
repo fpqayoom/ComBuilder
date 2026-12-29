@@ -2,6 +2,7 @@
 
 package com.example.composebuilder.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,23 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                     }) { Text("On tap: ${node.target.ifEmpty { "nothing" }}") }
                 }
                 Toggle("Bold", node.bold) { v -> edit { it.copy(bold = v) } }
+                Cycle("Align", listOf("Default", "Start", "Center", "End"), node.align) { v ->
+                    edit { it.copy(align = v) }
+                }
+                Cycle("Font", listOf("Default", "Serif", "Monospace", "Cursive"), node.family) { v ->
+                    edit { it.copy(family = v) }
+                }
+                val weights = listOf(0, 100, 300, 400, 500, 600, 700, 900)
+                Cycle("Weight", listOf("Default") + weights.drop(1).map { "$it" },
+                    weights.indexOf(node.weight).coerceAtLeast(0)) { v ->
+                    edit { it.copy(weight = weights[v]) }
+                }
+                Field("Letter spacing sp", "${node.letterSpacing}", node.id, isInt) { v ->
+                    edit { it.copy(letterSpacing = v.toInt()) }
+                }
+                Field("Line height sp (0 = default)", "${node.lineHeight}", node.id, isInt) { v ->
+                    edit { it.copy(lineHeight = v.toInt()) }
+                }
                 Toggle("Italic", node.italic) { v -> edit { it.copy(italic = v) } }
                 Toggle("Underline", node.underline) { v -> edit { it.copy(underline = v) } }
                 Field("Max lines (0 = no limit)", "${node.maxLines}", node.id, isInt) { v ->
@@ -268,16 +286,40 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 }
 
 @Composable
-private fun Swatches(onPick: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        listOf("#000000", "#FFFFFF", "#D32F2F", "#F57C00", "#FBC02D",
-            "#388E3C", "#1976D2", "#6750A4").forEach { hex ->
-            Surface(
-                Modifier.padding(end = 8.dp).size(32.dp).clickable { onPick(hex) },
-                shape = MaterialTheme.shapes.small,
-                color = androidx.compose.ui.graphics.Color(parseHex(hex)!!),
-                shadowElevation = 2.dp
-            ) {}
-        }
+private fun Cycle(label: String, names: List<String>, index: Int, onChange: (Int) -> Unit) {
+    OutlinedButton(onClick = { onChange((index + 1) % names.size) }) {
+        Text("$label: ${names[index]}")
     }
+}
+
+/** Full ARGB color picker. */
+@Composable
+private fun Swatches(onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var argb by remember { mutableStateOf(listOf(255f, 103f, 80f, 164f)) }
+    val hex = "#" + argb.joinToString("") { it.toInt().toString(16).padStart(2, '0') }.uppercase()
+    OutlinedButton(onClick = { open = true }) { Text("Pick color") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        confirmButton = { TextButton(onClick = { onPick(hex); open = false }) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        title = { Text(hex) },
+        text = {
+            Column {
+                Surface(
+                    Modifier.fillMaxWidth().height(56.dp),
+                    color = Color(parseHex(hex)!!),
+                    shape = MaterialTheme.shapes.medium
+                ) {}
+                listOf("Alpha", "Red", "Green", "Blue").forEachIndexed { i, name ->
+                    Text("$name ${argb[i].toInt()}")
+                    Slider(
+                        value = argb[i],
+                        onValueChange = { v -> argb = argb.toMutableList().also { it[i] = v } },
+                        valueRange = 0f..255f
+                    )
+                }
+            }
+        }
+    )
 }

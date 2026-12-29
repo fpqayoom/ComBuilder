@@ -20,9 +20,7 @@ import com.example.composebuilder.renderer.LocalDesigner
 import com.example.composebuilder.renderer.RenderNode
 
 @Composable
-fun DesignScreen(vm: BuilderViewModel, onInspect: () -> Unit) {
-    var visual by rememberSaveable { mutableStateOf(false) }
-    var tree by rememberSaveable { mutableStateOf(true) }
+fun DesignScreen(vm: BuilderViewModel, tree: Boolean, onInspect: () -> Unit) {
     var wrapMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableIntStateOf(0) }
@@ -67,16 +65,11 @@ fun DesignScreen(vm: BuilderViewModel, onInspect: () -> Unit) {
                         }
                     }
                 }
-                if (wide) TextButton(onClick = { tree = !tree }) {
-                    Text(if (tree) "Hide tree" else "Show tree")
-                }
-                if (!wide) TextButton(onClick = { visual = !visual }) {
-                    Text(if (visual) "Show structure" else "Show visual")
-                }
             }
             Row(Modifier.weight(1f)) {
-                if ((wide && tree) || (!wide && !visual)) Box(Modifier.weight(1f)) { CanvasScreen(vm, onInspect) }
-                if (wide || visual) Box(Modifier.weight(1f)) { PhoneCanvas(vm, mode, onInspect) }
+                Box(Modifier.weight(1f)) {
+                    if (tree) CanvasScreen(vm, onInspect) else PhoneCanvas(vm, mode, onInspect)
+                }
                 if (width >= 1100.dp) key(vm.selected.id, vm.stamp) {
                     InspectorContent(vm, Modifier.width(300.dp).fillMaxHeight())
                 }
@@ -119,15 +112,6 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) 
             TextButton(onClick = { zoom = 1f }) { Text("${(zoom * 100).toInt()}%") }
             TextButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2f) }) { Text("+") }
             TextButton(onClick = onInspect) { Text("Properties") }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            NodeType.entries.forEach { type ->
-                Surface(
-                    Modifier.padding(4.dp).clickable { vm.add(type) }.canvasDrag(drag, type),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small
-                ) { Text(type.name, Modifier.padding(10.dp)) }
-            }
         }
         Text(
             target?.let { "Drop into ${it.parent.type.name}, position ${it.index + 1}" }

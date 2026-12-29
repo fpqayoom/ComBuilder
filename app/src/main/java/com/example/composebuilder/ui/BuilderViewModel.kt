@@ -212,6 +212,21 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
 
     fun code(): String = CodeGenerator.generate(allPages())
 
+    fun screenCode(): String = allPages()[current].let { it.code ?: CodeGenerator.screen(it) }
+    val isCodeEdited get() = pages[current].code != null
+
+    /** Hand edits are kept per screen. null returns to the generated code. */
+    fun setCode(code: String?) {
+        pages = pages.mapIndexed { i, p -> if (i == current) p.copy(code = code) else p }
+        saved["draft"] = toJson()
+    }
+
+    fun exportFiles(): Map<String, String> {
+        val all = allPages()
+        return all.associate { "${it.name}Screen.kt" to (it.code ?: CodeGenerator.screen(it)) } +
+            ("AppNavigation.kt" to CodeGenerator.navigation(all))
+    }
+
     val isBlank get() = pages.size == 1 && draftRoot.children.isEmpty()
 
     fun toJson(): String =

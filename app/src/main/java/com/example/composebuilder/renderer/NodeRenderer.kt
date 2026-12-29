@@ -1,5 +1,8 @@
 package com.example.composebuilder.renderer
 
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.scale
@@ -116,7 +119,12 @@ private fun NodeText(node: UiNode, modifier: Modifier = Modifier) {
         textDecoration = if (node.underline) TextDecoration.Underline else null,
         maxLines = if (node.maxLines == 0) Int.MAX_VALUE else node.maxLines,
         overflow = TextOverflow.Ellipsis,
-        fontWeight = if (node.bold) FontWeight.Bold else null,
+        fontWeight = if (node.weight > 0) FontWeight(node.weight)
+        else if (node.bold) FontWeight.Bold else null,
+        textAlign = listOf(null, TextAlign.Start, TextAlign.Center, TextAlign.End)[node.align],
+        fontFamily = listOf(null, FontFamily.Serif, FontFamily.Monospace, FontFamily.Cursive)[node.family],
+        letterSpacing = if (node.letterSpacing > 0) node.letterSpacing.sp else TextUnit.Unspecified,
+        lineHeight = if (node.lineHeight > 0) node.lineHeight.sp else TextUnit.Unspecified,
         color = parseHex(node.textColor)?.let { Color(it) } ?: Color.Unspecified
     )
 }
