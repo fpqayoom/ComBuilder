@@ -35,7 +35,7 @@ private val isInt: (String) -> Boolean = { it.toIntOrNull() != null }
 private val isColor: (String) -> Boolean = { it.isEmpty() || parseHex(it) != null }
 
 @Composable
-fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
+fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
     val node = vm.selected
     var revision by remember { mutableIntStateOf(0) }
     fun edit(change: (UiNode) -> UiNode) = vm.edit(node.id, change)
@@ -43,8 +43,7 @@ fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
     fun setOp(i: Int, op: ModifierOp) =
         setOps(node.modifiers.toMutableList().also { it[i] = op })
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(node.type.name, style = MaterialTheme.typography.titleLarge)
             if (node.type == NodeType.Text || node.type == NodeType.Button) {
                 Field("Text", node.text, node.id) { v -> edit { it.copy(text = v) } }
@@ -54,6 +53,9 @@ fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
                 Field("Text color (#RRGGBB)", node.textColor.orEmpty(), node.id, isColor) { v ->
                     edit { it.copy(textColor = v.ifEmpty { null }) }
                 }
+            }
+            if (node.type == NodeType.TextField) {
+                Field("Label", node.text, node.id) { v -> edit { it.copy(text = v) } }
             }
             if (node.type in listOf(NodeType.Column, NodeType.Row, NodeType.Card)) {
                 Field("Child spacing (dp)", "${node.spacing}", node.id, isInt) { v ->
@@ -98,6 +100,17 @@ fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
                             Field("Hex", op.hex, id, { parseHex(it) != null }) {
                                 setOp(i, ModifierOp.Background(it))
                             }
+                        is ModifierOp.CornerRadius -> Field("Radius dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.CornerRadius(it.toInt()))
+                        }
+                        is ModifierOp.Border -> {
+                            Field("Width dp", "${op.dp}", id, isInt) {
+                                setOp(i, op.copy(dp = it.toInt()))
+                            }
+                            Field("Hex", op.hex, "$id-hex", { parseHex(it) != null }) {
+                                setOp(i, op.copy(hex = it))
+                            }
+                        }
                         is ModifierOp.Weight -> Field(
                             "Weight", "${op.value}", id,
                             { (it.toFloatOrNull() ?: 0f) > 0f }
@@ -114,6 +127,8 @@ fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
                 add(ModifierOp.FillMaxSize)
                 add(ModifierOp.Width())
                 add(ModifierOp.Height())
+                add(ModifierOp.CornerRadius())
+                add(ModifierOp.Border())
                 if (allowsWeight(vm.draftRoot.parentOf(node.id)?.type)) add(ModifierOp.Weight())
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -124,5 +139,9 @@ fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
                 }
             }
         }
-    }
+}
+
+@Composable
+fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) { InspectorContent(vm) }
 }
