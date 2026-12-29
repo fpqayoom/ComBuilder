@@ -70,6 +70,8 @@ fun BuilderApp(vm: BuilderViewModel) {
         }
     }
 
+    Autosave(vm)
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -92,7 +94,7 @@ fun BuilderApp(vm: BuilderViewModel) {
             }
             val preview = vm.previewRoot
             when {
-                tab == 0 -> CanvasScreen(vm) { inspecting = true }
+                tab == 0 -> DesignScreen(vm) { inspecting = true }
                 preview == null -> Text("Tap Generate Preview first.", Modifier.padding(16.dp))
                 tab == 1 -> Box(Modifier.fillMaxSize()) { RenderNode(preview) }
                 else -> Column(Modifier.fillMaxSize()) {
@@ -107,17 +109,7 @@ fun BuilderApp(vm: BuilderViewModel) {
                             Text("Export .kt")
                         }
                     }
-                    SelectionContainer(
-                        Modifier.weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            vm.generatedCode,
-                            Modifier.padding(12.dp),
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                    CodeView(vm.generatedCode, Modifier.weight(1f))
                 }
             }
         }
