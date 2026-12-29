@@ -20,6 +20,31 @@ private fun setting(text: String) = UiNode(
 )
 
 val templates: Map<String, () -> UiNode> = mapOf(
+    "Sign up" to {
+        page(
+            title("Create account"),
+            wide(NodeType.TextField, "Name"),
+            wide(NodeType.TextField, "Email"),
+            wide(NodeType.TextField, "Password"),
+            wide(NodeType.Button, "Sign up"),
+            wide(NodeType.TextButton, "I already have an account")
+        )
+    },
+    "Dashboard" to {
+        fun stat(label: String) = UiNode(
+            NodeType.Card, modifiers = listOf(ModifierOp.Weight()),
+            children = listOf(
+                UiNode(NodeType.Text, text = label,
+                    modifiers = listOf(ModifierOp.Padding(12))),
+                UiNode(NodeType.LinearProgressIndicator,
+                    modifiers = listOf(ModifierOp.Padding(12)))
+            )
+        )
+        page(title("Dashboard"), UiNode(
+            NodeType.Row, spacing = 12, modifiers = listOf(ModifierOp.FillMaxWidth),
+            children = listOf(stat("Tasks"), stat("Goals"))
+        ))
+    },
     "Login" to {
         page(
             title("Welcome back"),

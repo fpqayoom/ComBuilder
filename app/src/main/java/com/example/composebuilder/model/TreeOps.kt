@@ -53,6 +53,9 @@ fun allowsWeight(parent: NodeType?) = parent == NodeType.Row || parent == NodeTy
 fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
     fontSize = fontSize.coerceIn(8, 96),
     spacing = spacing.coerceIn(0, 200),
+    progress = progress.coerceIn(0, 100),
+    maxLines = maxLines.coerceIn(0, 100),
+    arrange = arrange.coerceIn(0, 3),
     modifiers = modifiers.mapNotNull { op ->
         when (op) {
             is ModifierOp.Weight ->
@@ -63,6 +66,14 @@ fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
             is ModifierOp.Height -> op.copy(dp = op.dp.coerceIn(0, 2000))
             is ModifierOp.CornerRadius -> op.copy(dp = op.dp.coerceIn(0, 200))
             is ModifierOp.Border -> op.copy(dp = op.dp.coerceIn(1, 50))
+            is ModifierOp.Alpha -> op.copy(percent = op.percent.coerceIn(0, 100))
+            is ModifierOp.Shadow -> op.copy(dp = op.dp.coerceIn(0, 50))
+            is ModifierOp.Size -> op.copy(dp = op.dp.coerceIn(0, 2000))
+            is ModifierOp.AspectRatio ->
+                op.copy(ratio = if (op.ratio > 0f) op.ratio.coerceIn(0.1f, 10f) else 1f)
+            is ModifierOp.Scale -> op.copy(percent = op.percent.coerceIn(10, 500))
+            is ModifierOp.WidthFraction -> op.copy(percent = op.percent.coerceIn(1, 100))
+            is ModifierOp.MinHeight -> op.copy(dp = op.dp.coerceIn(0, 2000))
             else -> op
         }
     },

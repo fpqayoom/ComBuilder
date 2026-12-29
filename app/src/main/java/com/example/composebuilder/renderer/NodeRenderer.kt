@@ -1,5 +1,16 @@
 package com.example.composebuilder.renderer
 
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.*
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +42,12 @@ import com.example.composebuilder.model.UiNode
 import com.example.composebuilder.model.parseHex
 
 /** Provided only by the design canvas; null in the clean Preview tab. */
-class Designer(val selectedId: String, val select: (String) -> Unit)
+class Designer(
+    val selectedId: String,
+    val select: (String) -> Unit,
+    val dropId: String? = null,
+    val place: (String, LayoutCoordinates) -> Unit = { _, _ -> }
+)
 val LocalDesigner = compositionLocalOf<Designer?> { null }
 
 private fun buildModifier(
@@ -52,6 +68,17 @@ private fun buildModifier(
             is ModifierOp.CornerRadius -> m.clip(RoundedCornerShape(op.dp.dp))
             is ModifierOp.Border ->
                 parseHex(op.hex)?.let { m.border(op.dp.dp, Color(it)) } ?: m
+            is ModifierOp.Alpha -> m.alpha(op.percent / 100f)
+            is ModifierOp.Rotate -> m.rotate(op.degrees.toFloat())
+            is ModifierOp.Shadow -> m.shadow(op.dp.dp)
+            is ModifierOp.Size -> m.size(op.dp.dp)
+            is ModifierOp.Offset -> m.offset(op.x.dp, op.y.dp)
+            is ModifierOp.AspectRatio -> m.aspectRatio(op.ratio)
+            ModifierOp.FillMaxHeight -> m.fillMaxHeight()
+            is ModifierOp.Scale -> m.scale(op.percent / 100f)
+            is ModifierOp.WidthFraction -> m.fillMaxWidth(op.percent / 100f)
+            is ModifierOp.MinHeight -> m.heightIn(min = op.dp.dp)
+            ModifierOp.WrapContent -> m.wrapContentSize()
             is ModifierOp.Weight -> weigh?.invoke(m, op.value) ?: m
         }
     }
@@ -70,6 +97,11 @@ private fun NodeText(node: UiNode, modifier: Modifier = Modifier) {
         text = node.text,
         modifier = modifier,
         fontSize = node.fontSize.sp,
+        fontStyle = if (node.italic) FontStyle.Italic else null,
+        textDecoration = if (node.underline) TextDecoration.Underline else null,
+        maxLines = if (node.maxLines == 0) Int.MAX_VALUE else node.maxLines,
+        overflow = TextOverflow.Ellipsis,
+        fontWeight = if (node.bold) FontWeight.Bold else null,
         color = parseHex(node.textColor)?.let { Color(it) } ?: Color.Unspecified
     )
 }
@@ -89,31 +121,89 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
     var base: Modifier = Modifier
     if (designer != null) {
         val selected = designer.selectedId == node.id
+        val drop = designer.dropId == node.id
         base = base
-            .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF1565C0) else Color(0x33000000))
+            .onGloballyPositioned { designer.place(node.id, it) }
+            .border(
+                if (drop) 3.dp else if (selected) 2.dp else 1.dp,
+                if (drop) Color(0xFF00C853) else if (selected) Color(0xFF1565C0) else Color(0x33000000)
+            )
             .clickable { designer.select(node.id) }
         if (node.type.isContainer) base = base.defaultMinSize(48.dp, 48.dp)
     }
     val modifier = buildModifier(node, weigh, base)
     val gap = Arrangement.spacedBy(node.spacing.dp)
+    val vertical: Arrangement.Vertical = when (node.arrange) {
+        1 -> Arrangement.SpaceBetween
+        2 -> Arrangement.SpaceAround
+        3 -> Arrangement.SpaceEvenly
+        else -> gap
+    }
+    val horizontal: Arrangement.Horizontal = when (node.arrange) {
+        1 -> Arrangement.SpaceBetween
+        2 -> Arrangement.SpaceAround
+        3 -> Arrangement.SpaceEvenly
+        else -> gap
+    }
     when (node.type) {
-        NodeType.Column -> Column(modifier, verticalArrangement = gap) {
+        NodeType.Column -> Column(
+            modifier, verticalArrangement = vertical,
+            horizontalAlignment = if (node.centered) Alignment.CenterHorizontally else Alignment.Start
+        ) {
             ColumnChildren(node, weighted = true)
         }
-        NodeType.Row -> Row(modifier, horizontalArrangement = gap) {
+        NodeType.Row -> Row(
+            modifier, horizontalArrangement = horizontal,
+            verticalAlignment = if (node.centered) Alignment.CenterVertically else Alignment.Top
+        ) {
             node.children.forEach { child ->
                 key(child.id) { RenderNode(child) { m, w -> m.weight(w) } }
             }
         }
-        NodeType.Box -> Box(modifier) {
+        NodeType.Box -> Box(
+            modifier,
+            contentAlignment = if (node.centered) Alignment.Center else Alignment.TopStart
+        ) {
             node.children.forEach { key(it.id) { RenderNode(it) } }
         }
         NodeType.Card -> Card(modifier) {
-            Column(verticalArrangement = gap) { ColumnChildren(node, weighted = false) }
+            Column(
+                verticalArrangement = gap,
+                horizontalAlignment = if (node.centered) Alignment.CenterHorizontally else Alignment.Start
+            ) { ColumnChildren(node, weighted = false) }
         }
         NodeType.Text -> NodeText(node, modifier)
         NodeType.Button -> Button(onClick = { designer?.select?.invoke(node.id) }, modifier = modifier) { NodeText(node) }
         NodeType.Spacer -> Spacer(modifier)
+        NodeType.Slider -> {
+            var value by remember(node.id, node.progress) { mutableStateOf(node.progress / 100f) }
+            Slider(value, {
+                if (designer != null) designer.select(node.id) else value = it
+            }, modifier)
+        }
+        NodeType.RadioButton -> {
+            var on by remember(node.id) { mutableStateOf(false) }
+            RadioButton(on, {
+                if (designer != null) designer.select(node.id) else on = !on
+            }, modifier)
+        }
+        NodeType.LinearProgressIndicator ->
+            LinearProgressIndicator({ node.progress / 100f }, modifier)
+        NodeType.CircularProgressIndicator ->
+            CircularProgressIndicator({ node.progress / 100f }, modifier)
+        NodeType.FloatingActionButton -> FloatingActionButton(
+            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.OutlinedButton -> OutlinedButton(
+            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.TextButton -> TextButton(
+            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.AssistChip -> AssistChip(
+            onClick = { designer?.select?.invoke(node.id) },
+            label = { NodeText(node) }, modifier = modifier
+        )
         NodeType.Divider -> HorizontalDivider(modifier)
         NodeType.TextField -> Box(modifier, propagateMinConstraints = true) {
             var value by remember(node.id) { mutableStateOf("") }

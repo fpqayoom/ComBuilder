@@ -132,6 +132,54 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
     fun edit(id: String, transform: (UiNode) -> UiNode) =
         commit(draftRoot.update(id, transform))
 
+    var clipboard by mutableStateOf<UiNode?>(null)
+        private set
+
+    fun copySelected() { clipboard = selected }
+
+    fun paste() {
+        fun fresh(n: UiNode): UiNode = n.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            children = n.children.map { fresh(it) }
+        )
+        val node = fresh(clipboard ?: return)
+        val target = selected
+        val parent = if (target.type.isContainer) target else draftRoot.parentOf(target.id) ?: return
+        val index = if (parent.id == target.id) parent.children.size
+        else parent.children.indexOfFirst { it.id == target.id } + 1
+        commit(draftRoot.insert(parent.id, index, node))
+        selectedId = node.id
+    }
+
+    fun wrap(type: NodeType) {
+        val node = selected
+        if (node.id == draftRoot.id || !type.isContainer) return
+        val wrapper = newNode(type).copy(children = listOf(node))
+        commit(draftRoot.update(node.id) { wrapper })
+        selectedId = wrapper.id
+    }
+
+    fun cut() {
+        if (selected.id == draftRoot.id) return
+        copySelected()
+        delete(selected.id)
+    }
+
+    fun newDesign() {
+        commit(emptyRoot())
+        selectedId = draftRoot.id
+    }
+
+    fun selectParent() {
+        draftRoot.parentOf(selected.id)?.let { selectedId = it.id }
+    }
+
+    fun moveToEdge(first: Boolean) {
+        val id = selected.id
+        val parent = draftRoot.parentOf(id) ?: return
+        move(id, parent.id, if (first) 0 else parent.children.size)
+    }
+
     fun applyTemplate(root: UiNode) {
         commit(root)
         selectedId = draftRoot.id

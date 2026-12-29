@@ -2,6 +2,9 @@
 
 package com.example.composebuilder.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -45,13 +48,36 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
 
         Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(node.type.name, style = MaterialTheme.typography.titleLarge)
-            if (node.type == NodeType.Text || node.type == NodeType.Button) {
+            if (node.type in listOf(NodeType.Text, NodeType.Button, NodeType.OutlinedButton,
+                    NodeType.TextButton, NodeType.FloatingActionButton, NodeType.AssistChip)) {
+                Toggle("Bold", node.bold) { v -> edit { it.copy(bold = v) } }
+                Toggle("Italic", node.italic) { v -> edit { it.copy(italic = v) } }
+                Toggle("Underline", node.underline) { v -> edit { it.copy(underline = v) } }
+                Field("Max lines (0 = no limit)", "${node.maxLines}", node.id, isInt) { v ->
+                    edit { it.copy(maxLines = v.toInt()) }
+                }
+                Swatches { hex -> revision++; edit { it.copy(textColor = hex) } }
                 Field("Text", node.text, node.id) { v -> edit { it.copy(text = v) } }
                 Field("Font size (8-96)", "${node.fontSize}", node.id, isInt) { v ->
                     edit { it.copy(fontSize = v.toInt()) }
                 }
-                Field("Text color (#RRGGBB)", node.textColor.orEmpty(), node.id, isColor) { v ->
+                Field("Text color (#RRGGBB)", node.textColor.orEmpty(), "${node.id}-$revision", isColor) { v ->
                     edit { it.copy(textColor = v.ifEmpty { null }) }
+                }
+            }
+            if (node.type == NodeType.Column || node.type == NodeType.Row) {
+                val names = listOf("Spaced", "Space between", "Space around", "Space evenly")
+                TextButton(onClick = { edit { it.copy(arrange = (it.arrange + 1) % 4) } }) {
+                    Text("Arrangement: ${names[node.arrange]}")
+                }
+            }
+            if (node.type.isContainer) {
+                Toggle("Center children", node.centered) { v -> edit { it.copy(centered = v) } }
+            }
+            if (node.type in listOf(NodeType.Slider, NodeType.LinearProgressIndicator,
+                    NodeType.CircularProgressIndicator)) {
+                Field("Value (0-100)", "${node.progress}", node.id, isInt) { v ->
+                    edit { it.copy(progress = v.toInt()) }
                 }
             }
             if (node.type == NodeType.TextField) {
@@ -67,7 +93,10 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
             node.modifiers.forEachIndexed { i, op ->
                 key(node.id, revision, i) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(op::class.simpleName.orEmpty(), Modifier.weight(1f))
+                        Text(
+                            op::class.simpleName.orEmpty(), Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                         fun swap(j: Int) {
                             revision++
                             setOps(node.modifiers.toMutableList().also {
@@ -75,12 +104,12 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                                 it[j] = op
                             })
                         }
-                        TextButton(enabled = i > 0, onClick = { swap(i - 1) }) { Text("↑") }
-                        TextButton(
+                        TextButton(modifier = Modifier.width(40.dp), contentPadding = PaddingValues(0.dp), enabled = i > 0, onClick = { swap(i - 1) }) { Text("↑") }
+                        TextButton(modifier = Modifier.width(40.dp), contentPadding = PaddingValues(0.dp), 
                             enabled = i < node.modifiers.lastIndex,
                             onClick = { swap(i + 1) }
                         ) { Text("↓") }
-                        TextButton(onClick = {
+                        TextButton(modifier = Modifier.width(40.dp), contentPadding = PaddingValues(0.dp), onClick = {
                             revision++
                             setOps(node.modifiers.filterIndexed { j, _ -> j != i })
                         }) { Text("✕") }
@@ -96,9 +125,41 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                         is ModifierOp.Height -> Field("dp", "${op.dp}", id, isInt) {
                             setOp(i, ModifierOp.Height(it.toInt()))
                         }
+                        is ModifierOp.Scale -> Field("Scale %", "${op.percent}", id, isInt) {
+                            setOp(i, ModifierOp.Scale(it.toInt()))
+                        }
+                        is ModifierOp.WidthFraction -> Field("Width %", "${op.percent}", id, isInt) {
+                            setOp(i, ModifierOp.WidthFraction(it.toInt()))
+                        }
+                        is ModifierOp.MinHeight -> Field("Min height dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.MinHeight(it.toInt()))
+                        }
+                        is ModifierOp.Alpha -> Field("Opacity %", "${op.percent}", id, isInt) {
+                            setOp(i, ModifierOp.Alpha(it.toInt()))
+                        }
+                        is ModifierOp.Rotate -> Field("Degrees", "${op.degrees}", id, isInt) {
+                            setOp(i, ModifierOp.Rotate(it.toInt()))
+                        }
+                        is ModifierOp.Shadow -> Field("Elevation dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.Shadow(it.toInt()))
+                        }
+                        is ModifierOp.Size -> Field("Size dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.Size(it.toInt()))
+                        }
+                        is ModifierOp.Offset -> {
+                            Field("X dp", "${op.x}", id, isInt) { setOp(i, op.copy(x = it.toInt())) }
+                            Field("Y dp", "${op.y}", "$id-y", isInt) { setOp(i, op.copy(y = it.toInt())) }
+                        }
+                        is ModifierOp.AspectRatio -> Field(
+                            "Width / height", "${op.ratio}", id,
+                            { (it.toFloatOrNull() ?: 0f) > 0f }
+                        ) { setOp(i, ModifierOp.AspectRatio(it.toFloat())) }
                         is ModifierOp.Background ->
-                            Field("Hex", op.hex, id, { parseHex(it) != null }) {
-                                setOp(i, ModifierOp.Background(it))
+                            {
+                                Swatches { hex -> revision++; setOp(i, ModifierOp.Background(hex)) }
+                                Field("Hex", op.hex, id, { parseHex(it) != null }) {
+                                    setOp(i, ModifierOp.Background(it))
+                                }
                             }
                         is ModifierOp.CornerRadius -> Field("Radius dp", "${op.dp}", id, isInt) {
                             setOp(i, ModifierOp.CornerRadius(it.toInt()))
@@ -115,7 +176,8 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                             "Weight", "${op.value}", id,
                             { (it.toFloatOrNull() ?: 0f) > 0f }
                         ) { setOp(i, ModifierOp.Weight(it.toFloat())) }
-                        ModifierOp.FillMaxWidth, ModifierOp.FillMaxSize -> Unit
+                        ModifierOp.FillMaxWidth, ModifierOp.FillMaxSize,
+                        ModifierOp.FillMaxHeight, ModifierOp.WrapContent -> Unit
                     }
                 }
             }
@@ -129,6 +191,17 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                 add(ModifierOp.Height())
                 add(ModifierOp.CornerRadius())
                 add(ModifierOp.Border())
+                add(ModifierOp.Alpha())
+                add(ModifierOp.Rotate())
+                add(ModifierOp.Shadow())
+                add(ModifierOp.Size())
+                add(ModifierOp.Offset())
+                add(ModifierOp.AspectRatio())
+                add(ModifierOp.FillMaxHeight)
+                add(ModifierOp.Scale())
+                add(ModifierOp.WidthFraction())
+                add(ModifierOp.MinHeight())
+                add(ModifierOp.WrapContent)
                 if (allowsWeight(vm.draftRoot.parentOf(node.id)?.type)) add(ModifierOp.Weight())
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -144,4 +217,27 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
 @Composable
 fun InspectorSheet(vm: BuilderViewModel, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) { InspectorContent(vm) }
+}
+
+@Composable
+private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onChange)
+    }
+}
+
+@Composable
+private fun Swatches(onPick: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        listOf("#000000", "#FFFFFF", "#D32F2F", "#F57C00", "#FBC02D",
+            "#388E3C", "#1976D2", "#6750A4").forEach { hex ->
+            Surface(
+                Modifier.padding(end = 8.dp).size(32.dp).clickable { onPick(hex) },
+                shape = MaterialTheme.shapes.small,
+                color = androidx.compose.ui.graphics.Color(parseHex(hex)!!),
+                shadowElevation = 2.dp
+            ) {}
+        }
+    }
 }

@@ -17,7 +17,15 @@ enum class NodeType(val isContainer: Boolean) {
     TextField(false),
     Switch(false),
     Checkbox(false),
-    Divider(false)
+    Divider(false),
+    Slider(false),
+    RadioButton(false),
+    LinearProgressIndicator(false),
+    CircularProgressIndicator(false),
+    FloatingActionButton(false),
+    OutlinedButton(false),
+    TextButton(false),
+    AssistChip(false)
 }
 
 /** Applied strictly in list order by both the renderer and the code generator. */
@@ -47,6 +55,30 @@ sealed interface ModifierOp {
     @Serializable @SerialName("border")
     data class Border(val dp: Int = 1, val hex: String = "#6750A4") : ModifierOp
 
+    @Serializable @SerialName("alpha")
+    data class Alpha(val percent: Int = 50) : ModifierOp
+    @Serializable @SerialName("rotate")
+    data class Rotate(val degrees: Int = 45) : ModifierOp
+    @Serializable @SerialName("shadow")
+    data class Shadow(val dp: Int = 8) : ModifierOp
+    @Serializable @SerialName("size")
+    data class Size(val dp: Int = 96) : ModifierOp
+    @Serializable @SerialName("offset")
+    data class Offset(val x: Int = 8, val y: Int = 8) : ModifierOp
+    @Serializable @SerialName("aspect")
+    data class AspectRatio(val ratio: Float = 1.5f) : ModifierOp
+    @Serializable @SerialName("fillMaxHeight")
+    data object FillMaxHeight : ModifierOp
+
+    @Serializable @SerialName("scale")
+    data class Scale(val percent: Int = 120) : ModifierOp
+    @Serializable @SerialName("widthFraction")
+    data class WidthFraction(val percent: Int = 50) : ModifierOp
+    @Serializable @SerialName("minHeight")
+    data class MinHeight(val dp: Int = 64) : ModifierOp
+    @Serializable @SerialName("wrapContent")
+    data object WrapContent : ModifierOp
+
     /** Valid only when the parent is a Row or Column. */
     @Serializable @SerialName("weight")
     data class Weight(val value: Float = 1f) : ModifierOp
@@ -60,6 +92,13 @@ data class UiNode(
     val fontSize: Int = 16,
     val textColor: String? = null,
     val spacing: Int = 0,
+    val bold: Boolean = false,
+    val centered: Boolean = false,
+    val progress: Int = 50,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val maxLines: Int = 0,
+    val arrange: Int = 0,
     val modifiers: List<ModifierOp> = emptyList(),
     val children: List<UiNode> = emptyList()
 )
@@ -75,6 +114,12 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.Column, NodeType.Card -> UiNode(type, spacing = 8)
     NodeType.Row -> UiNode(type, spacing = 8)
     NodeType.Box -> UiNode(type)
+    NodeType.FloatingActionButton -> UiNode(type, text = "+", fontSize = 24)
+    NodeType.OutlinedButton -> UiNode(type, text = "Outlined")
+    NodeType.TextButton -> UiNode(type, text = "Action")
+    NodeType.AssistChip -> UiNode(type, text = "Chip")
+    NodeType.Slider, NodeType.RadioButton, NodeType.LinearProgressIndicator,
+    NodeType.CircularProgressIndicator -> UiNode(type)
     NodeType.TextField -> UiNode(type, text = "Label")
     NodeType.Switch, NodeType.Checkbox, NodeType.Divider -> UiNode(type)
 }

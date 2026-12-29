@@ -102,6 +102,39 @@ object CodeGenerator {
                     is ModifierOp.Border -> parseHex(op.hex)?.let {
                         use("foundation.border"); ".border(${dp(op.dp)}, ${color(it)})"
                     }
+                    is ModifierOp.Alpha -> {
+                        use("ui.draw.alpha"); ".alpha(${op.percent / 100f}f)"
+                    }
+                    is ModifierOp.Rotate -> {
+                        use("ui.draw.rotate"); ".rotate(${op.degrees}f)"
+                    }
+                    is ModifierOp.Shadow -> {
+                        use("ui.draw.shadow"); ".shadow(${dp(op.dp)})"
+                    }
+                    is ModifierOp.Size -> {
+                        use("foundation.layout.size"); ".size(${dp(op.dp)})"
+                    }
+                    is ModifierOp.Offset -> {
+                        use("foundation.layout.offset"); ".offset(${dp(op.x)}, ${dp(op.y)})"
+                    }
+                    is ModifierOp.AspectRatio -> {
+                        use("foundation.layout.aspectRatio"); ".aspectRatio(${op.ratio}f)"
+                    }
+                    ModifierOp.FillMaxHeight -> {
+                        use("foundation.layout.fillMaxHeight"); ".fillMaxHeight()"
+                    }
+                    is ModifierOp.Scale -> {
+                        use("ui.draw.scale"); ".scale(${op.percent / 100f}f)"
+                    }
+                    is ModifierOp.WidthFraction -> {
+                        use("foundation.layout.fillMaxWidth"); ".fillMaxWidth(${op.percent / 100f}f)"
+                    }
+                    is ModifierOp.MinHeight -> {
+                        use("foundation.layout.heightIn"); ".heightIn(min = ${dp(op.dp)})"
+                    }
+                    ModifierOp.WrapContent -> {
+                        use("foundation.layout.wrapContentSize"); ".wrapContentSize()"
+                    }
                     is ModifierOp.Weight -> ".weight(${op.value}f)"
                 }
             }.toMutableList()
@@ -127,14 +160,38 @@ object CodeGenerator {
             return listOfNotNull(
                 "text = \"${escape(node.text)}\"",
                 "fontSize = ${node.fontSize}.sp",
-                parseHex(node.textColor)?.let { "color = ${color(it)}" }
+                parseHex(node.textColor)?.let { "color = ${color(it)}" },
+                if (node.bold) {
+                    use("ui.text.font.FontWeight"); "fontWeight = FontWeight.Bold"
+                } else null,
+                if (node.italic) {
+                    use("ui.text.font.FontStyle"); "fontStyle = FontStyle.Italic"
+                } else null,
+                if (node.underline) {
+                    use("ui.text.style.TextDecoration"); "textDecoration = TextDecoration.Underline"
+                } else null,
+                if (node.maxLines > 0) "maxLines = ${node.maxLines}" else null,
+                if (node.maxLines > 0) {
+                    use("ui.text.style.TextOverflow"); "overflow = TextOverflow.Ellipsis"
+                } else null
             )
         }
 
         fun spacing(node: UiNode, parameter: String): String? {
+            if (node.arrange > 0 && (node.type == NodeType.Column || node.type == NodeType.Row)) {
+                use("foundation.layout.Arrangement")
+                val name = listOf("SpaceBetween", "SpaceAround", "SpaceEvenly")[node.arrange - 1]
+                return "$parameter = Arrangement.$name"
+            }
             if (node.spacing == 0) return null
             use("foundation.layout.Arrangement")
             return "$parameter = Arrangement.spacedBy(${dp(node.spacing)})"
+        }
+
+        fun align(node: UiNode, argument: String): String? {
+            if (!node.centered) return null
+            use("ui.Alignment")
+            return argument
         }
 
         fun node(node: UiNode, level: Int) {
@@ -143,22 +200,28 @@ object CodeGenerator {
             when (node.type) {
                 NodeType.Column -> {
                     use("foundation.layout.Column")
-                    val args = listOfNotNull(modifier, spacing(node, "verticalArrangement"))
+                    val args = listOfNotNull(
+                        modifier, spacing(node, "verticalArrangement"),
+                        align(node, "horizontalAlignment = Alignment.CenterHorizontally"))
                     call("Column", args, level) { children(level + 1) }
                 }
                 NodeType.Row -> {
                     use("foundation.layout.Row")
-                    val args = listOfNotNull(modifier, spacing(node, "horizontalArrangement"))
+                    val args = listOfNotNull(
+                        modifier, spacing(node, "horizontalArrangement"),
+                        align(node, "verticalAlignment = Alignment.CenterVertically"))
                     call("Row", args, level) { children(level + 1) }
                 }
                 NodeType.Box -> {
                     use("foundation.layout.Box")
-                    call("Box", listOfNotNull(modifier), level) { children(level + 1) }
+                    call("Box", listOfNotNull(modifier, align(node, "contentAlignment = Alignment.Center")), level) { children(level + 1) }
                 }
                 NodeType.Card -> {
                     use("material3.Card", "foundation.layout.Column")
                     call("Card", listOfNotNull(modifier), level) {
-                        val args = listOfNotNull(spacing(node, "verticalArrangement"))
+                        val args = listOfNotNull(
+                            spacing(node, "verticalArrangement"),
+                            align(node, "horizontalAlignment = Alignment.CenterHorizontally"))
                         call("Column", args, level + 1) { children(level + 2) }
                     }
                 }
@@ -166,10 +229,31 @@ object CodeGenerator {
                     val args = textArgs(node) + listOfNotNull(modifier)
                     call("Text", args, level)
                 }
-                NodeType.Button -> {
-                    use("material3.Button")
+                NodeType.Button, NodeType.OutlinedButton, NodeType.TextButton,
+                NodeType.FloatingActionButton -> {
+                    use("material3.${node.type.name}")
                     val args = listOfNotNull("onClick = {}", modifier)
-                    call("Button", args, level) { call("Text", textArgs(node), level + 1) }
+                    call(node.type.name, args, level) { call("Text", textArgs(node), level + 1) }
+                }
+                NodeType.AssistChip -> {
+                    use("material3.AssistChip")
+                    val label = "label = { Text(${textArgs(node).joinToString()}) }"
+                    call("AssistChip", listOfNotNull("onClick = {}", label, modifier), level)
+                }
+                NodeType.Slider -> {
+                    use("material3.Slider")
+                    val v = state(level, "slider", "${node.progress / 100f}f")
+                    call("Slider", listOfNotNull("value = $v", "onValueChange = { $v = it }", modifier), level)
+                }
+                NodeType.RadioButton -> {
+                    use("material3.RadioButton")
+                    val v = state(level, "selected", "false")
+                    call("RadioButton", listOfNotNull("selected = $v", "onClick = { $v = !$v }", modifier), level)
+                }
+                NodeType.LinearProgressIndicator, NodeType.CircularProgressIndicator -> {
+                    use("material3.${node.type.name}")
+                    val value = "progress = { ${node.progress / 100f}f }"
+                    call(node.type.name, listOfNotNull(value, modifier), level)
                 }
                 NodeType.Spacer -> {
                     use("foundation.layout.Spacer")
