@@ -25,7 +25,19 @@ enum class NodeType(val isContainer: Boolean) {
     FloatingActionButton(false),
     OutlinedButton(false),
     TextButton(false),
-    AssistChip(false)
+    AssistChip(false),
+    ElevatedButton(false),
+    FilledTonalButton(false),
+    SmallFloatingActionButton(false),
+    LargeFloatingActionButton(false),
+    ExtendedFloatingActionButton(false),
+    SuggestionChip(false),
+    FilterChip(false),
+    Badge(false),
+    VerticalDivider(false),
+    FilledTextField(false),
+    ElevatedCard(true),
+    OutlinedCard(true)
 }
 
 /** Applied strictly in list order by both the renderer and the code generator. */
@@ -79,6 +91,19 @@ sealed interface ModifierOp {
     @Serializable @SerialName("wrapContent")
     data object WrapContent : ModifierOp
 
+    @Serializable @SerialName("paddingHorizontal")
+    data class PaddingHorizontal(val dp: Int = 16) : ModifierOp
+    @Serializable @SerialName("paddingVertical")
+    data class PaddingVertical(val dp: Int = 8) : ModifierOp
+    @Serializable @SerialName("circle")
+    data object Circle : ModifierOp
+    @Serializable @SerialName("gradient")
+    data class Gradient(val start: String = "#6750A4", val end: String = "#03A9F4") : ModifierOp
+    @Serializable @SerialName("minWidth")
+    data class MinWidth(val dp: Int = 120) : ModifierOp
+    @Serializable @SerialName("maxWidth")
+    data class MaxWidth(val dp: Int = 240) : ModifierOp
+
     /** Valid only when the parent is a Row or Column. */
     @Serializable @SerialName("weight")
     data class Weight(val value: Float = 1f) : ModifierOp
@@ -99,6 +124,8 @@ data class UiNode(
     val underline: Boolean = false,
     val maxLines: Int = 0,
     val arrange: Int = 0,
+    /** Screen opened when a button or chip is tapped. */
+    val target: String = "",
     val modifiers: List<ModifierOp> = emptyList(),
     val children: List<UiNode> = emptyList()
 )
@@ -114,6 +141,17 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.Column, NodeType.Card -> UiNode(type, spacing = 8)
     NodeType.Row -> UiNode(type, spacing = 8)
     NodeType.Box -> UiNode(type)
+    NodeType.ElevatedButton -> UiNode(type, text = "Elevated")
+    NodeType.FilledTonalButton -> UiNode(type, text = "Tonal")
+    NodeType.SmallFloatingActionButton,
+    NodeType.LargeFloatingActionButton -> UiNode(type, text = "+", fontSize = 24)
+    NodeType.ExtendedFloatingActionButton -> UiNode(type, text = "+ Create")
+    NodeType.SuggestionChip -> UiNode(type, text = "Suggestion")
+    NodeType.FilterChip -> UiNode(type, text = "Filter")
+    NodeType.Badge -> UiNode(type, text = "3", fontSize = 11)
+    NodeType.VerticalDivider -> UiNode(type, modifiers = listOf(ModifierOp.Height(48)))
+    NodeType.FilledTextField -> UiNode(type, text = "Label")
+    NodeType.ElevatedCard, NodeType.OutlinedCard -> UiNode(type, spacing = 8)
     NodeType.FloatingActionButton -> UiNode(type, text = "+", fontSize = 24)
     NodeType.OutlinedButton -> UiNode(type, text = "Outlined")
     NodeType.TextButton -> UiNode(type, text = "Action")
@@ -123,3 +161,6 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.TextField -> UiNode(type, text = "Label")
     NodeType.Switch, NodeType.Checkbox, NodeType.Divider -> UiNode(type)
 }
+
+@Serializable
+data class Page(val name: String, val root: UiNode)

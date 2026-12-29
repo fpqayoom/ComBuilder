@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-import com.example.composebuilder.codegen.CodeGenerator
 
 @Composable
 fun EditMenu(vm: BuilderViewModel) {
@@ -16,7 +15,7 @@ fun EditMenu(vm: BuilderViewModel) {
     fun share() {
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, CodeGenerator.generate(vm.draftRoot))
+            .putExtra(Intent.EXTRA_TEXT, vm.code())
         context.startActivity(Intent.createChooser(send, "Share code"))
     }
 

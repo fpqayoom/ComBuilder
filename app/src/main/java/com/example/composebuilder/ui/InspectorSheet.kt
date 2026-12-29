@@ -49,7 +49,19 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(node.type.name, style = MaterialTheme.typography.titleLarge)
             if (node.type in listOf(NodeType.Text, NodeType.Button, NodeType.OutlinedButton,
-                    NodeType.TextButton, NodeType.FloatingActionButton, NodeType.AssistChip)) {
+                    NodeType.TextButton, NodeType.FloatingActionButton, NodeType.AssistChip,
+                    NodeType.SuggestionChip, NodeType.FilterChip, NodeType.Badge,
+                    NodeType.ElevatedButton,
+                    NodeType.FilledTonalButton,
+                    NodeType.SmallFloatingActionButton,
+                    NodeType.LargeFloatingActionButton,
+                    NodeType.ExtendedFloatingActionButton)) {
+                if (node.type !in listOf(NodeType.Text, NodeType.Badge, NodeType.FilterChip)) {
+                    val targets = listOf("") + vm.pages.map { it.name }
+                    FilledTonalButton(onClick = {
+                        edit { it.copy(target = targets[(targets.indexOf(it.target) + 1) % targets.size]) }
+                    }) { Text("On tap: ${node.target.ifEmpty { "nothing" }}") }
+                }
                 Toggle("Bold", node.bold) { v -> edit { it.copy(bold = v) } }
                 Toggle("Italic", node.italic) { v -> edit { it.copy(italic = v) } }
                 Toggle("Underline", node.underline) { v -> edit { it.copy(underline = v) } }
@@ -80,10 +92,11 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                     edit { it.copy(progress = v.toInt()) }
                 }
             }
-            if (node.type == NodeType.TextField) {
+            if (node.type == NodeType.TextField || node.type == NodeType.FilledTextField) {
                 Field("Label", node.text, node.id) { v -> edit { it.copy(text = v) } }
             }
-            if (node.type in listOf(NodeType.Column, NodeType.Row, NodeType.Card)) {
+            if (node.type in listOf(NodeType.Column, NodeType.Row, NodeType.Card,
+                    NodeType.ElevatedCard, NodeType.OutlinedCard)) {
                 Field("Child spacing (dp)", "${node.spacing}", node.id, isInt) { v ->
                     edit { it.copy(spacing = v.toInt()) }
                 }
@@ -134,6 +147,26 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                         is ModifierOp.MinHeight -> Field("Min height dp", "${op.dp}", id, isInt) {
                             setOp(i, ModifierOp.MinHeight(it.toInt()))
                         }
+                        is ModifierOp.PaddingHorizontal -> Field("dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.PaddingHorizontal(it.toInt()))
+                        }
+                        is ModifierOp.PaddingVertical -> Field("dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.PaddingVertical(it.toInt()))
+                        }
+                        is ModifierOp.MinWidth -> Field("Min width dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.MinWidth(it.toInt()))
+                        }
+                        is ModifierOp.MaxWidth -> Field("Max width dp", "${op.dp}", id, isInt) {
+                            setOp(i, ModifierOp.MaxWidth(it.toInt()))
+                        }
+                        is ModifierOp.Gradient -> {
+                            Field("Start hex", op.start, id, { parseHex(it) != null }) {
+                                setOp(i, op.copy(start = it))
+                            }
+                            Field("End hex", op.end, "$id-end", { parseHex(it) != null }) {
+                                setOp(i, op.copy(end = it))
+                            }
+                        }
                         is ModifierOp.Alpha -> Field("Opacity %", "${op.percent}", id, isInt) {
                             setOp(i, ModifierOp.Alpha(it.toInt()))
                         }
@@ -177,7 +210,8 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                             { (it.toFloatOrNull() ?: 0f) > 0f }
                         ) { setOp(i, ModifierOp.Weight(it.toFloat())) }
                         ModifierOp.FillMaxWidth, ModifierOp.FillMaxSize,
-                        ModifierOp.FillMaxHeight, ModifierOp.WrapContent -> Unit
+                        ModifierOp.FillMaxHeight, ModifierOp.WrapContent,
+                        ModifierOp.Circle -> Unit
                     }
                 }
             }
@@ -202,6 +236,12 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                 add(ModifierOp.WidthFraction())
                 add(ModifierOp.MinHeight())
                 add(ModifierOp.WrapContent)
+                add(ModifierOp.PaddingHorizontal())
+                add(ModifierOp.PaddingVertical())
+                add(ModifierOp.Circle)
+                add(ModifierOp.Gradient())
+                add(ModifierOp.MinWidth())
+                add(ModifierOp.MaxWidth())
                 if (allowsWeight(vm.draftRoot.parentOf(node.id)?.type)) add(ModifierOp.Weight())
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {

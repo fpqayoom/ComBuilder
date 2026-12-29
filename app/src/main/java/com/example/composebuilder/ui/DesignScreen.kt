@@ -30,6 +30,7 @@ fun DesignScreen(vm: BuilderViewModel, onInspect: () -> Unit) {
         val wide = maxWidth >= 840.dp
         val width = maxWidth
         Column {
+            ScreenBar(vm)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Box {
                     TextButton(onClick = { menu = true }) { Text("Templates") }

@@ -13,13 +13,12 @@ fun Autosave(vm: BuilderViewModel) {
     val dir = LocalContext.current.filesDir
     LaunchedEffect(vm) {
         val file = File(dir, "autosave.json")
-        if (vm.draftRoot.children.isEmpty()) {
+        if (vm.isBlank) {
             val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
             if (text != null) vm.load(text)
         }
-        snapshotFlow { vm.draftRoot }.collectLatest {
+        snapshotFlow { vm.toJson() }.collectLatest { json ->
             delay(500)
-            val json = vm.toJson()
             withContext(Dispatchers.IO) {
                 runCatching {
                     val temp = File(dir, "autosave.tmp")

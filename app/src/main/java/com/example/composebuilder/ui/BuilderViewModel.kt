@@ -12,7 +12,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class Project(val version: Int = 1, val root: UiNode)
+data class Project(
+    val version: Int = 1,
+    val root: UiNode,
+    val pages: List<Page> = emptyList(),
+    val current: Int = 0
+)
 
 private val json = Json {
     prettyPrint = true
@@ -27,20 +32,32 @@ private fun emptyRoot() = UiNode(
     modifiers = listOf(ModifierOp.FillMaxWidth, ModifierOp.Padding(16))
 )
 
-private fun decode(text: String): UiNode {
+/** Reads old single-screen files and multi-screen files. */
+private fun decode(text: String): Project {
     val project = json.decodeFromString<Project>(text)
     require(project.version == 1) { "Unsupported project version" }
-    validate(project.root)
-    return project.root.sanitized()
+    val pages = project.pages.ifEmpty { listOf(Page("Home", project.root)) }
+    require(pages.map { it.name }.toSet().size == pages.size) { "Duplicate screen name" }
+    pages.forEach {
+        require(it.name.matches(Regex("[A-Za-z][A-Za-z0-9]*"))) { "Bad screen name" }
+        validate(it.root)
+    }
+    val current = project.current.coerceIn(0, pages.lastIndex)
+    val clean = pages.map { it.copy(root = it.root.sanitized()) }
+    return Project(1, clean[current].root, clean, current)
 }
 
 class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
-    var draftRoot by mutableStateOf(
-        saved.get<String>("draft")?.let { runCatching { decode(it) }.getOrNull() }
-            ?: emptyRoot()
-    )
+    private val start = saved.get<String>("draft")?.let { runCatching { decode(it) }.getOrNull() }
+    var pages by mutableStateOf(start?.pages ?: listOf(Page("Home", emptyRoot())))
+        private set
+    var current by mutableStateOf(start?.current ?: 0)
+        private set
+    var draftRoot by mutableStateOf(start?.root ?: pages[0].root)
         private set
     var previewRoot by mutableStateOf<UiNode?>(null)
+        private set
+    var previewPages by mutableStateOf(emptyList<Page>())
         private set
     var generatedCode by mutableStateOf("")
         private set
@@ -187,17 +204,58 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
 
     fun generatePreview() {
         previewRoot = draftRoot
-        generatedCode = CodeGenerator.generate(draftRoot)
+        previewPages = allPages()
+        generatedCode = code()
     }
 
-    fun toJson(): String = json.encodeToString(Project(root = draftRoot))
+    fun allPages() = pages.mapIndexed { i, p -> if (i == current) p.copy(root = draftRoot) else p }
 
-    /** Returns false and keeps the current draft if the file is invalid. */
+    fun code(): String = CodeGenerator.generate(allPages())
+
+    val isBlank get() = pages.size == 1 && draftRoot.children.isEmpty()
+
+    fun toJson(): String =
+        json.encodeToString(Project(root = draftRoot, pages = allPages(), current = current))
+
+    /** Undo history belongs to one screen, so it resets when the screen changes. */
+    private fun open(list: List<Page>, index: Int) {
+        pages = list
+        current = index
+        undoStack.clear()
+        redoStack.clear()
+        stamp++
+        restore(list[index].root)
+        selectedId = draftRoot.id
+    }
+
+    fun switchTo(index: Int) {
+        if (index != current) open(allPages(), index)
+    }
+
+    fun addPage() {
+        var n = pages.size + 1
+        while (pages.any { it.name == "Page$n" }) n++
+        open(allPages() + Page("Page$n", emptyRoot()), pages.size)
+    }
+
+    fun deletePage() {
+        if (pages.size == 1) return
+        val gone = pages[current].name
+        fun clean(node: UiNode): UiNode = node.copy(
+            target = if (node.target == gone) "" else node.target,
+            children = node.children.map { clean(it) }
+        )
+        val rest = allPages().filterIndexed { i, _ -> i != current }
+            .map { it.copy(root = clean(it.root)) }
+        open(rest, 0)
+    }
+
+    /** Returns false and keeps the current project if the file is invalid. */
     fun load(text: String): Boolean {
-        val root = runCatching { decode(text) }.getOrNull() ?: return false
-        commit(root)
-        selectedId = root.id
+        val project = runCatching { decode(text) }.getOrNull() ?: return false
+        open(project.pages, project.current)
         previewRoot = null
+        previewPages = emptyList()
         generatedCode = ""
         return true
     }

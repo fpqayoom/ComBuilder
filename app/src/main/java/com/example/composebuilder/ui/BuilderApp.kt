@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.example.composebuilder.codegen.CodeGenerator
 import com.example.composebuilder.renderer.RenderNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,7 +53,7 @@ fun BuilderApp(vm: BuilderViewModel) {
 
     val exportCode = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { write(it, vm.generatedCode.ifEmpty { CodeGenerator.generate(vm.draftRoot) }) }
+    ) { write(it, vm.generatedCode.ifEmpty { vm.code() }) }
 
     val openProject = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -75,7 +74,7 @@ fun BuilderApp(vm: BuilderViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Builder") },
+                title = { Text("Compose Builder", maxLines = 1) },
                 actions = {
                     TextButton(onClick = { openProject.launch(arrayOf("*/*")) }) { Text("Open") }
                     TextButton(onClick = { saveProject.launch("design.json") }) { Text("Save") }
@@ -96,7 +95,7 @@ fun BuilderApp(vm: BuilderViewModel) {
             when {
                 tab == 0 -> DesignScreen(vm) { inspecting = true }
                 preview == null -> Text("Tap Generate Preview first.", Modifier.padding(16.dp))
-                tab == 1 -> Box(Modifier.fillMaxSize()) { RenderNode(preview) }
+                tab == 1 -> PreviewPane(vm.previewPages)
                 else -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.padding(8.dp)) {
                         Button(onClick = {

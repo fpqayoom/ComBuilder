@@ -1,5 +1,7 @@
 package com.example.composebuilder.renderer
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -48,6 +50,8 @@ class Designer(
     val dropId: String? = null,
     val place: (String, LayoutCoordinates) -> Unit = { _, _ -> }
 )
+/** Set by the interactive preview. */
+val LocalNavigate = compositionLocalOf<(String) -> Unit> { {} }
 val LocalDesigner = compositionLocalOf<Designer?> { null }
 
 private fun buildModifier(
@@ -79,6 +83,17 @@ private fun buildModifier(
             is ModifierOp.WidthFraction -> m.fillMaxWidth(op.percent / 100f)
             is ModifierOp.MinHeight -> m.heightIn(min = op.dp.dp)
             ModifierOp.WrapContent -> m.wrapContentSize()
+            is ModifierOp.PaddingHorizontal -> m.padding(horizontal = op.dp.dp)
+            is ModifierOp.PaddingVertical -> m.padding(vertical = op.dp.dp)
+            ModifierOp.Circle -> m.clip(CircleShape)
+            is ModifierOp.Gradient -> {
+                val a = parseHex(op.start)
+                val b = parseHex(op.end)
+                if (a == null || b == null) m
+                else m.background(Brush.horizontalGradient(listOf(Color(a), Color(b))))
+            }
+            is ModifierOp.MinWidth -> m.widthIn(min = op.dp.dp)
+            is ModifierOp.MaxWidth -> m.widthIn(max = op.dp.dp)
             is ModifierOp.Weight -> weigh?.invoke(m, op.value) ?: m
         }
     }
@@ -118,6 +133,11 @@ private fun ColumnScope.ColumnChildren(node: UiNode, weighted: Boolean) {
 @Composable
 fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
     val designer = LocalDesigner.current
+    val navigate = LocalNavigate.current
+    val tap: () -> Unit = {
+        if (designer != null) designer.select(node.id)
+        else if (node.target.isNotEmpty()) navigate(node.target)
+    }
     var base: Modifier = Modifier
     if (designer != null) {
         val selected = designer.selectedId == node.id
@@ -166,15 +186,50 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
         ) {
             node.children.forEach { key(it.id) { RenderNode(it) } }
         }
-        NodeType.Card -> Card(modifier) {
-            Column(
-                verticalArrangement = gap,
-                horizontalAlignment = if (node.centered) Alignment.CenterHorizontally else Alignment.Start
-            ) { ColumnChildren(node, weighted = false) }
+        NodeType.Card, NodeType.ElevatedCard, NodeType.OutlinedCard -> {
+            val body: @Composable ColumnScope.() -> Unit = {
+                Column(
+                    verticalArrangement = gap,
+                    horizontalAlignment =
+                        if (node.centered) Alignment.CenterHorizontally else Alignment.Start
+                ) { ColumnChildren(node, weighted = false) }
+            }
+            when (node.type) {
+                NodeType.ElevatedCard -> ElevatedCard(modifier, content = body)
+                NodeType.OutlinedCard -> OutlinedCard(modifier, content = body)
+                else -> Card(modifier, content = body)
+            }
         }
         NodeType.Text -> NodeText(node, modifier)
-        NodeType.Button -> Button(onClick = { designer?.select?.invoke(node.id) }, modifier = modifier) { NodeText(node) }
+        NodeType.Button -> Button(onClick = tap, modifier = modifier) { NodeText(node) }
         NodeType.Spacer -> Spacer(modifier)
+        NodeType.ElevatedButton -> ElevatedButton(
+            onClick = tap, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.FilledTonalButton -> FilledTonalButton(
+            onClick = tap, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.SmallFloatingActionButton -> SmallFloatingActionButton(
+            onClick = tap, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.LargeFloatingActionButton -> LargeFloatingActionButton(
+            onClick = tap, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.ExtendedFloatingActionButton -> ExtendedFloatingActionButton(
+            onClick = tap, modifier = modifier
+        ) { NodeText(node) }
+        NodeType.SuggestionChip -> SuggestionChip(
+            onClick = tap,
+            label = { NodeText(node) }, modifier = modifier
+        )
+        NodeType.FilterChip -> {
+            var on by remember(node.id) { mutableStateOf(false) }
+            FilterChip(on, {
+                if (designer != null) designer.select(node.id) else on = !on
+            }, label = { NodeText(node) }, modifier = modifier)
+        }
+        NodeType.Badge -> Badge(modifier) { NodeText(node) }
+        NodeType.VerticalDivider -> VerticalDivider(modifier)
         NodeType.Slider -> {
             var value by remember(node.id, node.progress) { mutableStateOf(node.progress / 100f) }
             Slider(value, {
@@ -192,26 +247,31 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
         NodeType.CircularProgressIndicator ->
             CircularProgressIndicator({ node.progress / 100f }, modifier)
         NodeType.FloatingActionButton -> FloatingActionButton(
-            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+            onClick = tap, modifier = modifier
         ) { NodeText(node) }
         NodeType.OutlinedButton -> OutlinedButton(
-            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+            onClick = tap, modifier = modifier
         ) { NodeText(node) }
         NodeType.TextButton -> TextButton(
-            onClick = { designer?.select?.invoke(node.id) }, modifier = modifier
+            onClick = tap, modifier = modifier
         ) { NodeText(node) }
         NodeType.AssistChip -> AssistChip(
-            onClick = { designer?.select?.invoke(node.id) },
+            onClick = tap,
             label = { NodeText(node) }, modifier = modifier
         )
         NodeType.Divider -> HorizontalDivider(modifier)
-        NodeType.TextField -> Box(modifier, propagateMinConstraints = true) {
-            var value by remember(node.id) { mutableStateOf("") }
-            OutlinedTextField(value, { value = it }, label = { Text(node.text) })
-            if (designer != null) {
-                Box(Modifier.matchParentSize().clickable { designer.select(node.id) })
+        NodeType.TextField, NodeType.FilledTextField ->
+            Box(modifier, propagateMinConstraints = true) {
+                var value by remember(node.id) { mutableStateOf("") }
+                if (node.type == NodeType.FilledTextField) {
+                    TextField(value, { value = it }, label = { Text(node.text) })
+                } else {
+                    OutlinedTextField(value, { value = it }, label = { Text(node.text) })
+                }
+                if (designer != null) {
+                    Box(Modifier.matchParentSize().clickable { designer.select(node.id) })
+                }
             }
-        }
         NodeType.Switch, NodeType.Checkbox -> {
             var on by remember(node.id) { mutableStateOf(false) }
             val change: (Boolean) -> Unit = {

@@ -2,14 +2,19 @@ package com.example.composebuilder.codegen
 
 import com.example.composebuilder.model.ModifierOp
 import com.example.composebuilder.model.NodeType
+import com.example.composebuilder.model.Page
 import com.example.composebuilder.model.UiNode
 import com.example.composebuilder.model.parseHex
 import java.util.Locale
 
 object CodeGenerator {
-    fun generate(root: UiNode): String = Writer().file(root)
+    fun generate(pages: List<Page>): String = Writer(pages.size > 1).file(pages)
 
-    private class Writer {
+    private class Writer(private val multi: Boolean) {
+        fun click(node: UiNode) =
+            if (multi && node.target.isNotEmpty()) "onClick = { navigate(\"${node.target}\") }"
+            else "onClick = {}"
+
         val imports = sortedSetOf<String>()
         val out = StringBuilder()
         var states = 0
@@ -29,19 +34,38 @@ object CodeGenerator {
             out.append("    ".repeat(level)).append(text).append('\n')
         }
 
-        fun file(root: UiNode): String {
-            use(
-                "runtime.Composable", "material3.MaterialTheme",
-                "ui.tooling.preview.Preview"
-            )
-            node(root, 1)
+        fun file(pages: List<Page>): String {
+            use("runtime.Composable", "material3.MaterialTheme", "ui.tooling.preview.Preview")
+            if (multi) {
+                use("runtime.getValue", "runtime.setValue",
+                    "runtime.mutableStateOf", "runtime.remember")
+                line(0, "@Composable")
+                line(0, "fun GeneratedScreen() {")
+                line(1, "var screen by remember { mutableStateOf(\"${pages[0].name}\") }")
+                line(1, "val navigate: (String) -> Unit = { screen = it }")
+                line(1, "when (screen) {")
+                pages.forEach { line(2, "\"${it.name}\" -> ${it.name}Screen(navigate)") }
+                line(1, "}")
+                line(0, "}")
+                pages.forEach {
+                    line(0, "")
+                    line(0, "@Composable")
+                    line(0, "private fun ${it.name}Screen(navigate: (String) -> Unit) {")
+                    node(it.root, 1)
+                    line(0, "}")
+                }
+            } else {
+                line(0, "@Composable")
+                line(0, "fun GeneratedScreen() {")
+                node(pages[0].root, 1)
+                line(0, "}")
+            }
             val body = out.toString()
             return buildString {
                 append("package com.example.generated\n\n")
                 imports.forEach { append("import $it\n") }
-                append("\n@Composable\nfun GeneratedScreen() {\n")
-                append(body)
-                append("}\n\n@Preview(showBackground = true)\n@Composable\n")
+                append("\n").append(body)
+                append("\n@Preview(showBackground = true)\n@Composable\n")
                 append("private fun GeneratedScreenPreview() {\n")
                 append("    MaterialTheme {\n        GeneratedScreen()\n    }\n}\n")
             }
@@ -135,6 +159,29 @@ object CodeGenerator {
                     ModifierOp.WrapContent -> {
                         use("foundation.layout.wrapContentSize"); ".wrapContentSize()"
                     }
+                    is ModifierOp.PaddingHorizontal -> {
+                        use("foundation.layout.padding"); ".padding(horizontal = ${dp(op.dp)})"
+                    }
+                    is ModifierOp.PaddingVertical -> {
+                        use("foundation.layout.padding"); ".padding(vertical = ${dp(op.dp)})"
+                    }
+                    ModifierOp.Circle -> {
+                        use("ui.draw.clip", "foundation.shape.CircleShape"); ".clip(CircleShape)"
+                    }
+                    is ModifierOp.Gradient -> {
+                        val a = parseHex(op.start)
+                        val b = parseHex(op.end)
+                        if (a == null || b == null) null else {
+                            use("foundation.background", "ui.graphics.Brush")
+                            ".background(Brush.horizontalGradient(listOf(${color(a)}, ${color(b)})))"
+                        }
+                    }
+                    is ModifierOp.MinWidth -> {
+                        use("foundation.layout.widthIn"); ".widthIn(min = ${dp(op.dp)})"
+                    }
+                    is ModifierOp.MaxWidth -> {
+                        use("foundation.layout.widthIn"); ".widthIn(max = ${dp(op.dp)})"
+                    }
                     is ModifierOp.Weight -> ".weight(${op.value}f)"
                 }
             }.toMutableList()
@@ -216,9 +263,9 @@ object CodeGenerator {
                     use("foundation.layout.Box")
                     call("Box", listOfNotNull(modifier, align(node, "contentAlignment = Alignment.Center")), level) { children(level + 1) }
                 }
-                NodeType.Card -> {
-                    use("material3.Card", "foundation.layout.Column")
-                    call("Card", listOfNotNull(modifier), level) {
+                NodeType.Card, NodeType.ElevatedCard, NodeType.OutlinedCard -> {
+                    use("material3.${node.type.name}", "foundation.layout.Column")
+                    call(node.type.name, listOfNotNull(modifier), level) {
                         val args = listOfNotNull(
                             spacing(node, "verticalArrangement"),
                             align(node, "horizontalAlignment = Alignment.CenterHorizontally"))
@@ -230,15 +277,28 @@ object CodeGenerator {
                     call("Text", args, level)
                 }
                 NodeType.Button, NodeType.OutlinedButton, NodeType.TextButton,
-                NodeType.FloatingActionButton -> {
+                NodeType.FloatingActionButton, NodeType.ElevatedButton, NodeType.FilledTonalButton, NodeType.SmallFloatingActionButton, NodeType.LargeFloatingActionButton, NodeType.ExtendedFloatingActionButton -> {
                     use("material3.${node.type.name}")
-                    val args = listOfNotNull("onClick = {}", modifier)
+                    val args = listOfNotNull(click(node), modifier)
                     call(node.type.name, args, level) { call("Text", textArgs(node), level + 1) }
                 }
-                NodeType.AssistChip -> {
-                    use("material3.AssistChip")
+                NodeType.FilterChip -> {
+                    use("material3.FilterChip")
+                    val v = state(level, "filter", "false")
                     val label = "label = { Text(${textArgs(node).joinToString()}) }"
-                    call("AssistChip", listOfNotNull("onClick = {}", label, modifier), level)
+                    call("FilterChip", listOfNotNull(
+                        "selected = $v", "onClick = { $v = !$v }", label, modifier), level)
+                }
+                NodeType.Badge -> {
+                    use("material3.Badge")
+                    call("Badge", listOfNotNull(modifier), level) {
+                        call("Text", textArgs(node), level + 1)
+                    }
+                }
+                NodeType.AssistChip, NodeType.SuggestionChip -> {
+                    use("material3.${node.type.name}")
+                    val label = "label = { Text(${textArgs(node).joinToString()}) }"
+                    call(node.type.name, listOfNotNull(click(node), label, modifier), level)
                 }
                 NodeType.Slider -> {
                     use("material3.Slider")
@@ -260,18 +320,20 @@ object CodeGenerator {
                     if (modifier == null) use("ui.Modifier")
                     call("Spacer", listOf(modifier ?: "modifier = Modifier"), level)
                 }
-                NodeType.Divider -> {
-                    use("material3.HorizontalDivider")
-                    call("HorizontalDivider", listOfNotNull(modifier), level)
+                NodeType.Divider, NodeType.VerticalDivider -> {
+                    val name = if (node.type == NodeType.Divider) "HorizontalDivider" else "VerticalDivider"
+                    use("material3.$name")
+                    call(name, listOfNotNull(modifier), level)
                 }
-                NodeType.TextField -> {
-                    use("material3.OutlinedTextField", "material3.Text")
+                NodeType.TextField, NodeType.FilledTextField -> {
+                    val field = if (node.type == NodeType.TextField) "OutlinedTextField" else "TextField"
+                    use("material3.$field", "material3.Text")
                     val v = state(level, "value", "\"\"")
                     val args = listOfNotNull(
                         "value = $v", "onValueChange = { $v = it }",
                         "label = { Text(\"${escape(node.text)}\") }", modifier
                     )
-                    call("OutlinedTextField", args, level)
+                    call(field, args, level)
                 }
                 NodeType.Switch, NodeType.Checkbox -> {
                     use("material3.${node.type.name}")

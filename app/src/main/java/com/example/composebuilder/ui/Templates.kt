@@ -45,6 +45,29 @@ val templates: Map<String, () -> UiNode> = mapOf(
             children = listOf(stat("Tasks"), stat("Goals"))
         ))
     },
+    "Onboarding" to {
+        page(
+            UiNode(NodeType.Image, modifiers = listOf(
+                ModifierOp.FillMaxWidth, ModifierOp.Height(200), ModifierOp.CornerRadius(24))),
+            title("Get started"),
+            UiNode(NodeType.Text, text = "Tell people what your app does."),
+            wide(NodeType.Button, "Continue"),
+            wide(NodeType.TextButton, "Skip")
+        )
+    },
+    "Chat" to {
+        fun bubble(text: String, type: NodeType) = UiNode(
+            type, children = listOf(UiNode(
+                NodeType.Text, text = text, modifiers = listOf(ModifierOp.Padding(12))))
+        )
+        page(
+            title("Chat"),
+            bubble("Hi there!", NodeType.Card),
+            bubble("Hello, how can I help?", NodeType.OutlinedCard),
+            wide(NodeType.FilledTextField, "Message"),
+            wide(NodeType.Button, "Send")
+        )
+    },
     "Login" to {
         page(
             title("Welcome back"),
