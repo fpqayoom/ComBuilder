@@ -51,7 +51,7 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
             Text(node.type.name, style = MaterialTheme.typography.titleLarge)
             if (node.type in listOf(NodeType.Text, NodeType.Button, NodeType.OutlinedButton,
                     NodeType.TextButton, NodeType.FloatingActionButton, NodeType.AssistChip,
-                    NodeType.SuggestionChip, NodeType.FilterChip, NodeType.Badge,
+                    NodeType.SuggestionChip, NodeType.FilterChip, NodeType.Badge, NodeType.IconButton,
                     NodeType.ElevatedButton,
                     NodeType.FilledTonalButton,
                     NodeType.SmallFloatingActionButton,
@@ -101,7 +101,7 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                     Text("Arrangement: ${names[node.arrange]}")
                 }
             }
-            if (node.type.isContainer) {
+            if (node.type.isContainer && node.type !in listOf(NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet)) {
                 Toggle("Center children", node.centered) { v -> edit { it.copy(centered = v) } }
             }
             if (node.type in listOf(NodeType.Slider, NodeType.LinearProgressIndicator,
@@ -114,9 +114,115 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                 Field("Label", node.text, node.id) { v -> edit { it.copy(text = v) } }
             }
             if (node.type in listOf(NodeType.Column, NodeType.Row, NodeType.Card,
-                    NodeType.ElevatedCard, NodeType.OutlinedCard)) {
+                    NodeType.ElevatedCard, NodeType.OutlinedCard, NodeType.Surface,
+                    NodeType.FlowRow, NodeType.FlowColumn)) {
                 Field("Child spacing (dp)", "${node.spacing}", node.id, isInt) { v ->
                     edit { it.copy(spacing = v.toInt()) }
+                }
+            }
+
+            if (node.type.name.endsWith("Button") && !node.type.name.endsWith("FloatingActionButton")
+                && node.type != NodeType.IconButton && node.type != NodeType.RadioButton) {
+                Toggle("Enabled", !node.disabled) { v -> edit { it.copy(disabled = !v) } }
+            }
+            if (node.type == NodeType.Button || node.type == NodeType.Surface) {
+                Text("Container color ${node.containerColor ?: "default"}")
+                Swatches { hex -> edit { it.copy(containerColor = hex) } }
+                Text("Content color ${node.contentColor ?: "default"}")
+                Swatches { hex -> edit { it.copy(contentColor = hex) } }
+                TextButton(onClick = { edit { it.copy(containerColor = null, contentColor = null) } }) {
+                    Text("Reset colors")
+                }
+            }
+            if (node.type == NodeType.TextField || node.type == NodeType.FilledTextField) {
+                Field("Placeholder", node.placeholder, node.id) { v -> edit { it.copy(placeholder = v) } }
+                Toggle("Single line", node.singleLine) { v -> edit { it.copy(singleLine = v) } }
+                Toggle("Password", node.password) { v -> edit { it.copy(password = v) } }
+            }
+
+            if (node.type == NodeType.LazyColumn || node.type == NodeType.LazyRow) {
+                Field("Child spacing (dp)", "${node.spacing}", "${node.id}-s", isInt) { v ->
+                    edit { it.copy(spacing = v.toInt()) }
+                }
+                Field("Content padding (dp)", "${node.contentPadding}", node.id, isInt) { v ->
+                    edit { it.copy(contentPadding = v.toInt()) }
+                }
+                Field("Max ${if (node.type == NodeType.LazyColumn) "height" else "width"} (dp)",
+                    "${node.maxSize}", node.id, isInt) { v -> edit { it.copy(maxSize = v.toInt()) } }
+                Toggle("Reverse order", node.reverse) { v -> edit { it.copy(reverse = v) } }
+            }
+            if (node.type == NodeType.TopAppBar) {
+                Field("Title", node.text, node.id) { v -> edit { it.copy(text = v) } }
+                Field("Navigation button text", node.navText, node.id) { v -> edit { it.copy(navText = v) } }
+                Field("Action button text", node.actionText, node.id) { v -> edit { it.copy(actionText = v) } }
+                Toggle("Center title", node.centered) { v -> edit { it.copy(centered = v) } }
+                val targets = listOf("") + vm.pages.map { it.name }
+                Cycle("Action opens", listOf("nothing") + targets.drop(1),
+                    targets.indexOf(node.target).coerceAtLeast(0)) { v -> edit { it.copy(target = targets[v]) } }
+            }
+            if (node.type == NodeType.NavigationBar || node.type == NodeType.TabRow) {
+                Field("Items, separated by commas", node.items, node.id) { v -> edit { it.copy(items = v) } }
+                Field("Selected item (0 = first)", "${node.selected}", node.id, isInt) { v ->
+                    edit { it.copy(selected = v.toInt()) }
+                }
+                Toggle("Open screen with same name", node.linkItems) { v -> edit { it.copy(linkItems = v) } }
+                Toggle("Enabled", !node.disabled) { v -> edit { it.copy(disabled = !v) } }
+            }
+            if (node.type in listOf(NodeType.TopAppBar, NodeType.NavigationBar, NodeType.TabRow)) {
+                Text("Container color ${node.containerColor ?: "default"}")
+                Swatches { hex -> edit { it.copy(containerColor = hex) } }
+                if (node.type != NodeType.NavigationBar) {
+                    Text("Content color ${node.contentColor ?: "default"}")
+                    Swatches { hex -> edit { it.copy(contentColor = hex) } }
+                }
+                TextButton(onClick = { edit { it.copy(containerColor = null, contentColor = null) } }) {
+                    Text("Reset colors")
+                }
+            }
+
+            if (node.type in listOf(NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet)) {
+                @Composable
+                fun number(label: String, value: Int, change: (UiNode, Int) -> UiNode) {
+                    Field(label, "$value", "${node.id}-$label", isInt) { v ->
+                        edit { change(it, v.toInt()) }
+                    }
+                }
+                val sheet = node.type == NodeType.ModalBottomSheet
+                val pager = node.type.name.endsWith("Pager")
+                val grid = node.type.name.endsWith("Grid")
+                number("Spacing (dp)", node.spacing) { n, v -> n.copy(spacing = v) }
+                if (!sheet) {
+                    number("Content padding (dp)", node.contentPadding) { n, v -> n.copy(contentPadding = v) }
+                    number("Max height (dp)", node.maxSize) { n, v -> n.copy(maxSize = v) }
+                }
+                if (grid) {
+                    number("Columns or rows (1-6)", node.cells) { n, v -> n.copy(cells = v) }
+                    Toggle("Reverse order", node.reverse) { v -> edit { it.copy(reverse = v) } }
+                }
+                if (pager) {
+                    number("Start page (0 = first)", node.selected) { n, v -> n.copy(selected = v) }
+                    Toggle("Swipe to change page", !node.noSwipe) { v -> edit { it.copy(noSwipe = !v) } }
+                }
+                if (sheet) {
+                    Field("Open button text", node.text, node.id) { v -> edit { it.copy(text = v) } }
+                    Toggle("Open fully", node.fullSheet) { v -> edit { it.copy(fullSheet = v) } }
+                    Toggle("Drag handle", !node.hideHandle) { v -> edit { it.copy(hideHandle = !v) } }
+                }
+                if (node.type == NodeType.Scaffold) {
+                    Cycle("Floating button", listOf("Start", "Center", "End"), node.fabPosition) { v ->
+                        edit { it.copy(fabPosition = v) }
+                    }
+                }
+                if (sheet || node.type == NodeType.Scaffold) {
+                    Text("Container color ${node.containerColor ?: "default"}")
+                    Swatches { hex -> edit { it.copy(containerColor = hex) } }
+                    if (!sheet) {
+                        Text("Content color ${node.contentColor ?: "default"}")
+                        Swatches { hex -> edit { it.copy(contentColor = hex) } }
+                    }
+                    TextButton(onClick = { edit { it.copy(containerColor = null, contentColor = null) } }) {
+                        Text("Reset colors")
+                    }
                 }
             }
 

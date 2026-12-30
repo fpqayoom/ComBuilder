@@ -197,6 +197,17 @@ class BuilderViewModel(private val saved: SavedStateHandle) : ViewModel() {
         move(id, parent.id, if (first) 0 else parent.children.size)
     }
 
+    /** Adds a ready-made block inside the selected container, or after the selection. */
+    fun insertBlock(node: UiNode) {
+        val target = selected
+        val parent = if (target.type.isContainer) target
+        else draftRoot.parentOf(target.id) ?: return
+        val index = if (parent.id == target.id) parent.children.size
+        else parent.children.indexOfFirst { it.id == target.id } + 1
+        commit(draftRoot.insert(parent.id, index, node))
+        selectedId = node.id
+    }
+
     fun applyTemplate(root: UiNode) {
         commit(root)
         selectedId = draftRoot.id

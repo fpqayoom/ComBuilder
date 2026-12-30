@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.composebuilder.renderer
 
 import androidx.compose.ui.text.font.FontFamily
@@ -10,6 +12,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -108,6 +112,8 @@ private fun buildModifier(
     }
     return m
 }
+
+private fun tint(hex: String?) = parseHex(hex)?.let { Color(it) } ?: Color.Unspecified
 
 @Composable
 private fun NodeText(node: UiNode, modifier: Modifier = Modifier) {
@@ -209,13 +215,31 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
             }
         }
         NodeType.Text -> NodeText(node, modifier)
-        NodeType.Button -> Button(onClick = tap, modifier = modifier) { NodeText(node) }
+        NodeType.Button -> Button(onClick = tap, modifier = modifier, enabled = !node.disabled,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = tint(node.containerColor), contentColor = tint(node.contentColor))) { NodeText(node) }
         NodeType.Spacer -> Spacer(modifier)
+        NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet ->
+            RenderAdvanced(node, modifier)
+        NodeType.LazyColumn, NodeType.LazyRow, NodeType.TopAppBar,
+        NodeType.NavigationBar, NodeType.TabRow -> RenderListOrBar(node, modifier)
+        NodeType.IconButton -> IconButton(onClick = tap, modifier = modifier) { NodeText(node) }
+        NodeType.Surface -> Surface(
+            modifier,
+            color = parseHex(node.containerColor)?.let { Color(it) } ?: MaterialTheme.colorScheme.surface,
+            contentColor = parseHex(node.contentColor)?.let { Color(it) } ?: MaterialTheme.colorScheme.onSurface
+        ) { Column(verticalArrangement = gap) { ColumnChildren(node, weighted = false) } }
+        NodeType.FlowRow -> FlowRow(modifier, horizontalArrangement = horizontal) {
+            node.children.forEach { key(it.id) { RenderNode(it) } }
+        }
+        NodeType.FlowColumn -> FlowColumn(modifier, verticalArrangement = vertical) {
+            node.children.forEach { key(it.id) { RenderNode(it) } }
+        }
         NodeType.ElevatedButton -> ElevatedButton(
-            onClick = tap, modifier = modifier
+            onClick = tap, modifier = modifier, enabled = !node.disabled
         ) { NodeText(node) }
         NodeType.FilledTonalButton -> FilledTonalButton(
-            onClick = tap, modifier = modifier
+            onClick = tap, modifier = modifier, enabled = !node.disabled
         ) { NodeText(node) }
         NodeType.SmallFloatingActionButton -> SmallFloatingActionButton(
             onClick = tap, modifier = modifier
@@ -258,10 +282,10 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
             onClick = tap, modifier = modifier
         ) { NodeText(node) }
         NodeType.OutlinedButton -> OutlinedButton(
-            onClick = tap, modifier = modifier
+            onClick = tap, modifier = modifier, enabled = !node.disabled
         ) { NodeText(node) }
         NodeType.TextButton -> TextButton(
-            onClick = tap, modifier = modifier
+            onClick = tap, modifier = modifier, enabled = !node.disabled
         ) { NodeText(node) }
         NodeType.AssistChip -> AssistChip(
             onClick = tap,
@@ -272,9 +296,15 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
             Box(modifier, propagateMinConstraints = true) {
                 var value by remember(node.id) { mutableStateOf("") }
                 if (node.type == NodeType.FilledTextField) {
-                    TextField(value, { value = it }, label = { Text(node.text) })
+                    TextField(value, { value = it }, label = { Text(node.text) },
+                        placeholder = { Text(node.placeholder) }, singleLine = node.singleLine,
+                        visualTransformation = if (node.password) PasswordVisualTransformation()
+                        else VisualTransformation.None)
                 } else {
-                    OutlinedTextField(value, { value = it }, label = { Text(node.text) })
+                    OutlinedTextField(value, { value = it }, label = { Text(node.text) },
+                        placeholder = { Text(node.placeholder) }, singleLine = node.singleLine,
+                        visualTransformation = if (node.password) PasswordVisualTransformation()
+                        else VisualTransformation.None)
                 }
                 if (designer != null) {
                     Box(Modifier.matchParentSize().clickable { designer.select(node.id) })

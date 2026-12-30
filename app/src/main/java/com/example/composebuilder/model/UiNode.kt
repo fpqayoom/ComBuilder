@@ -37,7 +37,22 @@ enum class NodeType(val isContainer: Boolean) {
     VerticalDivider(false),
     FilledTextField(false),
     ElevatedCard(true),
-    OutlinedCard(true)
+    OutlinedCard(true),
+    Surface(true),
+    FlowRow(true),
+    FlowColumn(true),
+    IconButton(false),
+    LazyColumn(true),
+    LazyRow(true),
+    TopAppBar(false),
+    NavigationBar(false),
+    TabRow(false),
+    Scaffold(true),
+    LazyVerticalGrid(true),
+    LazyHorizontalGrid(true),
+    HorizontalPager(true),
+    VerticalPager(true),
+    ModalBottomSheet(true)
 }
 
 /** Applied strictly in list order by both the renderer and the code generator. */
@@ -127,6 +142,25 @@ data class UiNode(
     /** Screen opened when a button or chip is tapped. */
     val target: String = "",
     val align: Int = 0,
+    val disabled: Boolean = false,
+    val containerColor: String? = null,
+    val contentColor: String? = null,
+    val placeholder: String = "",
+    val password: Boolean = false,
+    val singleLine: Boolean = false,
+    val items: String = "",
+    val selected: Int = 0,
+    val navText: String = "",
+    val actionText: String = "",
+    val contentPadding: Int = 0,
+    val reverse: Boolean = false,
+    val maxSize: Int = 400,
+    val linkItems: Boolean = false,
+    val cells: Int = 2,
+    val noSwipe: Boolean = false,
+    val fabPosition: Int = 2,
+    val fullSheet: Boolean = false,
+    val hideHandle: Boolean = false,
     val weight: Int = 0,
     val family: Int = 0,
     val letterSpacing: Int = 0,
@@ -146,6 +180,17 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.Column, NodeType.Card -> UiNode(type, spacing = 8)
     NodeType.Row -> UiNode(type, spacing = 8)
     NodeType.Box -> UiNode(type)
+    NodeType.Scaffold -> UiNode(type, maxSize = 700)
+    NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid ->
+        UiNode(type, spacing = 8, contentPadding = 8, maxSize = 300)
+    NodeType.HorizontalPager, NodeType.VerticalPager -> UiNode(type, maxSize = 240)
+    NodeType.ModalBottomSheet -> UiNode(type, text = "Open sheet", spacing = 8)
+    NodeType.LazyColumn, NodeType.LazyRow -> UiNode(type, spacing = 8, contentPadding = 8)
+    NodeType.TopAppBar -> UiNode(type, text = "Title", navText = "‹", actionText = "⋮")
+    NodeType.NavigationBar -> UiNode(type, items = "Home,Search,Profile")
+    NodeType.TabRow -> UiNode(type, items = "One,Two,Three")
+    NodeType.Surface, NodeType.FlowRow, NodeType.FlowColumn -> UiNode(type, spacing = 8)
+    NodeType.IconButton -> UiNode(type, text = "★", fontSize = 20)
     NodeType.ElevatedButton -> UiNode(type, text = "Elevated")
     NodeType.FilledTonalButton -> UiNode(type, text = "Tonal")
     NodeType.SmallFloatingActionButton,
@@ -169,3 +214,5 @@ fun newNode(type: NodeType): UiNode = when (type) {
 
 @Serializable
 data class Page(val name: String, val root: UiNode, val code: String? = null)
+
+fun UiNode.itemList() = items.split(",").map { it.trim() }.filter { it.isNotEmpty() }

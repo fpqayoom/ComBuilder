@@ -20,59 +20,40 @@ import com.example.composebuilder.renderer.LocalDesigner
 import com.example.composebuilder.renderer.RenderNode
 
 @Composable
-fun DesignScreen(vm: BuilderViewModel, tree: Boolean, onInspect: () -> Unit) {
-    var wrapMenu by remember { mutableStateOf(false) }
+internal fun DesignScreen(
+    vm: BuilderViewModel, tree: Boolean, mode: Int, drag: CanvasDrag, onInspect: () -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar(vm)
+        Box(Modifier.weight(1f)) {
+            if (tree) CanvasScreen(vm, onInspect) else PhoneCanvas(vm, mode, drag)
+        }
+    }
+}
+
+/** Editing actions shown in the top bar. */
+@Composable
+fun ToolActions(vm: BuilderViewModel, mode: Int, onMode: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    var mode by rememberSaveable { mutableIntStateOf(0) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 840.dp
-        val width = maxWidth
-        Column {
-            ScreenBar(vm)
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Box {
-                    TextButton(onClick = { menu = true }) { Text("Templates") }
-                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        templates.forEach { (name, build) ->
-                            DropdownMenuItem(
-                                text = { Text(name) },
-                                onClick = { menu = false; vm.applyTemplate(build()) }
-                            )
-                        }
-                    }
-                }
-                TextButton(onClick = { mode = (mode + 1) % 3 }) { Text("View: ${listOf("Light", "Dark", "Blueprint")[mode]}") }
-                TextButton(onClick = vm::undo, enabled = vm.canUndo) { Text("Undo") }
-                TextButton(onClick = vm::redo, enabled = vm.canRedo) { Text("Redo") }
-                TextButton(
-                    onClick = vm::duplicate,
-                    enabled = vm.selected.id != vm.draftRoot.id
-                ) { Text("Duplicate") }
-                EditMenu(vm)
-                TextButton(onClick = vm::copySelected) { Text("Copy") }
-                TextButton(onClick = vm::paste, enabled = vm.clipboard != null) { Text("Paste") }
-                Box {
-                    TextButton(
-                        onClick = { wrapMenu = true },
-                        enabled = vm.selected.id != vm.draftRoot.id
-                    ) { Text("Wrap in") }
-                    DropdownMenu(wrapMenu, onDismissRequest = { wrapMenu = false }) {
-                        NodeType.entries.filter { it.isContainer }.forEach { type ->
-                            DropdownMenuItem(
-                                text = { Text(type.name) },
-                                onClick = { wrapMenu = false; vm.wrap(type) }
-                            )
-                        }
-                    }
-                }
+    var wrapMenu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) { Text("Templates") }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            templates.forEach { (name, build) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = { menu = false; vm.applyTemplate(build()) })
             }
-            Row(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f)) {
-                    if (tree) CanvasScreen(vm, onInspect) else PhoneCanvas(vm, mode, onInspect)
-                }
-                if (width >= 1100.dp) key(vm.selected.id, vm.stamp) {
-                    InspectorContent(vm, Modifier.width(300.dp).fillMaxHeight())
-                }
+        }
+    }
+    TextButton(onClick = onMode) { Text(listOf("Light", "Dark", "Blueprint")[mode]) }
+    EditMenu(vm)
+    TextButton(onClick = vm::duplicate, enabled = vm.selected.id != vm.draftRoot.id) { Text("Duplicate") }
+    TextButton(onClick = vm::copySelected) { Text("Copy") }
+    TextButton(onClick = vm::paste, enabled = vm.clipboard != null) { Text("Paste") }
+    Box {
+        TextButton(onClick = { wrapMenu = true }, enabled = vm.selected.id != vm.draftRoot.id) { Text("Wrap in") }
+        DropdownMenu(wrapMenu, onDismissRequest = { wrapMenu = false }) {
+            NodeType.entries.filter { it.isContainer }.forEach { type ->
+                DropdownMenuItem(text = { Text(type.name) }, onClick = { wrapMenu = false; vm.wrap(type) })
             }
         }
     }
@@ -85,7 +66,7 @@ private val devices = listOf(
 )
 
 @Composable
-private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) {
+private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, drag: CanvasDrag) {
     var device by rememberSaveable { mutableIntStateOf(0) }
     var landscape by rememberSaveable { mutableStateOf(false) }
     var zoom by rememberSaveable { mutableFloatStateOf(0.75f) }
@@ -100,7 +81,6 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) 
             primary = Color(0xFF90CAF9), surfaceContainerHighest = Color(0xFF235A91)
         )
     }
-    val drag = remember(vm) { CanvasDrag(vm) }
     val target = drag.target()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -111,7 +91,6 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) 
             TextButton(onClick = { zoom = (zoom - 0.25f).coerceAtLeast(0.25f) }) { Text("-") }
             TextButton(onClick = { zoom = 1f }) { Text("${(zoom * 100).toInt()}%") }
             TextButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2f) }) { Text("+") }
-            TextButton(onClick = onInspect) { Text("Properties") }
         }
         Text(
             target?.let { "Drop into ${it.parent.type.name}, position ${it.index + 1}" }
@@ -119,12 +98,14 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) 
             Modifier.padding(horizontal = 12.dp),
             style = MaterialTheme.typography.labelMedium
         )
-        Box(
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+          val room = maxWidth
+          Box(
             Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .horizontalScroll(rememberScrollState())
-                .padding(12.dp)
-        ) {
+          ) {
+           Box(Modifier.widthIn(min = room).padding(12.dp), contentAlignment = Alignment.TopCenter) {
             Box(
                 Modifier.size((width * zoom).dp, (height * zoom).dp).canvasDrag(drag),
                 contentAlignment = Alignment.Center
@@ -147,4 +128,6 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, onInspect: () -> Unit) 
             }
         }
     }
+}
+}
 }

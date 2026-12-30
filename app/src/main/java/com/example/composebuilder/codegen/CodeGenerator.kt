@@ -5,13 +5,18 @@ import com.example.composebuilder.model.NodeType
 import com.example.composebuilder.model.Page
 import com.example.composebuilder.model.UiNode
 import com.example.composebuilder.model.parseHex
+import com.example.composebuilder.model.itemList
 import java.util.Locale
 
 object CodeGenerator {
-    fun generate(pages: List<Page>): String = Writer(pages.size > 1).file(pages)
+    fun generate(pages: List<Page>): String = optIn(Writer(pages.size > 1).file(pages))
 
     /** One self-contained file for a single screen. */
-    fun screen(page: Page): String = Writer(true).screenFile(page)
+    fun screen(page: Page): String = optIn(Writer(true).screenFile(page))
+
+    private fun optIn(code: String) =
+        if ("TopAppBar(" !in code && "ModalBottomSheet(" !in code) code
+        else "@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)\n\n$code"
 
     fun navigation(pages: List<Page>): String = buildString {
         append("package com.example.generated\n\n")
@@ -285,6 +290,128 @@ object CodeGenerator {
             return argument
         }
 
+        /** Modifier argument with a size limit appended, so scrolling content stays bounded. */
+        fun bounded(node: UiNode, vararg limits: Pair<String, Int>): String {
+            use("ui.Modifier")
+            val extra = limits.map { (name, value) ->
+                use("foundation.layout.$name"); ".$name(max = ${dp(value)})"
+            }
+            return "modifier = Modifier" + (chain(node) + extra).joinToString("") { "\n    $it" }
+        }
+
+        fun argument(level: Int, text: String) {
+            line(level, text.replace("\n", "\n" + "    ".repeat(level)) + ",")
+        }
+
+        fun paddingArg(node: UiNode): String? {
+            if (node.contentPadding == 0) return null
+            use("foundation.layout.PaddingValues")
+            return "contentPadding = PaddingValues(${dp(node.contentPadding)})"
+        }
+
+        fun advanced(node: UiNode, level: Int) {
+            val colors = listOfNotNull(
+                parseHex(node.containerColor)?.let { "containerColor = ${color(it)}" },
+                parseHex(node.contentColor)?.let { "contentColor = ${color(it)}" })
+            when (node.type) {
+                NodeType.Scaffold -> {
+                    use("material3.Scaffold", "foundation.layout.Column", "foundation.layout.padding",
+                        "foundation.layout.fillMaxSize")
+                    val top = node.children.filter { it.type == NodeType.TopAppBar }
+                    val bottom = node.children.filter { it.type == NodeType.NavigationBar }
+                    val fab = node.children.filter { it.type.name.endsWith("FloatingActionButton") }
+                    val body = node.children - (top + bottom + fab).toSet()
+                    line(level, "Scaffold(")
+                    argument(level + 1, bounded(node, "heightIn" to node.maxSize, "widthIn" to 800))
+                    colors.forEach { argument(level + 1, it) }
+                    if (node.fabPosition != 2) {
+                        use("material3.FabPosition")
+                        argument(level + 1, "floatingActionButtonPosition = FabPosition." +
+                            if (node.fabPosition == 0) "Start" else "Center")
+                    }
+                    listOf("topBar" to top, "bottomBar" to bottom, "floatingActionButton" to fab)
+                        .filter { it.second.isNotEmpty() }.forEach { (slot, list) ->
+                            line(level + 1, "$slot = {")
+                            list.forEach { node(it, level + 2) }
+                            line(level + 1, "},")
+                        }
+                    line(level, ") { innerPadding ->")
+                    val inner = if (node.contentPadding > 0) ".padding(${dp(node.contentPadding)})" else ""
+                    val args = listOfNotNull(
+                        "modifier = Modifier.padding(innerPadding).fillMaxSize()$inner",
+                        spacing(node, "verticalArrangement"))
+                    call("Column", args, level + 1) { body.forEach { node(it, level + 2) } }
+                    line(level, "}")
+                }
+                NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid -> {
+                    val vertical = node.type == NodeType.LazyVerticalGrid
+                    use("foundation.lazy.grid.${node.type.name}", "foundation.lazy.grid.GridCells")
+                    val size = bounded(node, "heightIn" to node.maxSize, "widthIn" to 800)
+                    val args = listOfNotNull(
+                        "${if (vertical) "columns" else "rows"} = GridCells.Fixed(${node.cells})",
+                        size, paddingArg(node),
+                        if (node.reverse) "reverseLayout = true" else null,
+                        spacing(node, "verticalArrangement"), spacing(node, "horizontalArrangement"))
+                    call(node.type.name, args, level) {
+                        node.children.forEach {
+                            line(level + 1, "item {")
+                            node(it, level + 2)
+                            line(level + 1, "}")
+                        }
+                    }
+                }
+                NodeType.HorizontalPager, NodeType.VerticalPager -> {
+                    use("foundation.pager.${node.type.name}", "foundation.pager.rememberPagerState")
+                    val name = "pager${++states}"
+                    val start = node.selected.coerceIn(0, (node.children.size - 1).coerceAtLeast(0))
+                    line(level, "val $name = rememberPagerState(initialPage = $start) { ${node.children.size} }")
+                    val args = listOfNotNull(
+                        "state = $name",
+                        bounded(node, "heightIn" to node.maxSize, "widthIn" to 800),
+                        paddingArg(node),
+                        if (node.spacing > 0) "pageSpacing = ${dp(node.spacing)}" else null,
+                        if (node.noSwipe) "userScrollEnabled = false" else null)
+                    line(level, "${node.type.name}(")
+                    args.forEach { argument(level + 1, it) }
+                    line(level, ") { page ->")
+                    line(level + 1, "when (page) {")
+                    node.children.forEachIndexed { i, item ->
+                        line(level + 2, "$i -> {")
+                        node(item, level + 3)
+                        line(level + 2, "}")
+                    }
+                    line(level + 1, "}")
+                    line(level, "}")
+                }
+                NodeType.ModalBottomSheet -> {
+                    use("material3.ModalBottomSheet", "material3.Button", "material3.Text",
+                        "foundation.layout.Column", "foundation.layout.fillMaxWidth",
+                        "foundation.layout.padding", "ui.Modifier")
+                    val show = state(level, "showSheet", "false")
+                    call("Button", listOfNotNull("onClick = { $show = true }", modifierArg(node)), level) {
+                        line(level + 1, "Text(\"${escape(node.text)}\")")
+                    }
+                    line(level, "if ($show) {")
+                    val full = if (node.fullSheet) {
+                        use("material3.rememberModalBottomSheetState")
+                        "sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)"
+                    } else null
+                    val args = listOfNotNull(
+                        "onDismissRequest = { $show = false }", full,
+                        parseHex(node.containerColor)?.let { "containerColor = ${color(it)}" },
+                        if (node.hideHandle) "dragHandle = null" else null)
+                    call("ModalBottomSheet", args, level + 1) {
+                        val column = listOfNotNull(
+                            "modifier = Modifier.fillMaxWidth().padding(${dp(16)})",
+                            spacing(node, "verticalArrangement"))
+                        call("Column", column, level + 2) { node.children.forEach { node(it, level + 3) } }
+                    }
+                    line(level, "}")
+                }
+                else -> Unit
+            }
+        }
+
         fun node(node: UiNode, level: Int) {
             val modifier = modifierArg(node)
             val children = { depth: Int -> node.children.forEach { node(it, depth) } }
@@ -323,7 +450,18 @@ object CodeGenerator {
                 NodeType.Button, NodeType.OutlinedButton, NodeType.TextButton,
                 NodeType.FloatingActionButton, NodeType.ElevatedButton, NodeType.FilledTonalButton, NodeType.SmallFloatingActionButton, NodeType.LargeFloatingActionButton, NodeType.ExtendedFloatingActionButton -> {
                     use("material3.${node.type.name}")
-                    val args = listOfNotNull(click(node), modifier)
+                    val isButton = !node.type.name.endsWith("FloatingActionButton")
+                    val colors = listOfNotNull(
+                        parseHex(node.containerColor)?.let { "containerColor = ${color(it)}" },
+                        parseHex(node.contentColor)?.let { "contentColor = ${color(it)}" }
+                    )
+                    val painted = if (node.type == NodeType.Button && colors.isNotEmpty()) {
+                        use("material3.ButtonDefaults")
+                        "colors = ButtonDefaults.buttonColors(${colors.joinToString()})"
+                    } else null
+                    val args = listOfNotNull(
+                        click(node), if (isButton && node.disabled) "enabled = false" else null,
+                        painted, modifier)
                     call(node.type.name, args, level) { call("Text", textArgs(node), level + 1) }
                 }
                 NodeType.FilterChip -> {
@@ -375,7 +513,15 @@ object CodeGenerator {
                     val v = state(level, "value", "\"\"")
                     val args = listOfNotNull(
                         "value = $v", "onValueChange = { $v = it }",
-                        "label = { Text(\"${escape(node.text)}\") }", modifier
+                        "label = { Text(\"${escape(node.text)}\") }",
+                        if (node.placeholder.isNotEmpty())
+                            "placeholder = { Text(\"${escape(node.placeholder)}\") }" else null,
+                        if (node.singleLine) "singleLine = true" else null,
+                        if (node.password) {
+                            use("ui.text.input.PasswordVisualTransformation")
+                            "visualTransformation = PasswordVisualTransformation()"
+                        } else null,
+                        modifier
                     )
                     call(field, args, level)
                 }
@@ -385,6 +531,106 @@ object CodeGenerator {
                     val args = listOfNotNull("checked = $v", "onCheckedChange = { $v = it }", modifier)
                     call(node.type.name, args, level)
                 }
+                NodeType.IconButton -> {
+                    use("material3.IconButton")
+                    call("IconButton", listOfNotNull(click(node), modifier), level) {
+                        call("Text", textArgs(node), level + 1)
+                    }
+                }
+                NodeType.Surface -> {
+                    use("material3.Surface", "foundation.layout.Column")
+                    val args = listOfNotNull(modifier,
+                        parseHex(node.containerColor)?.let { "color = ${color(it)}" },
+                        parseHex(node.contentColor)?.let { "contentColor = ${color(it)}" })
+                    call("Surface", args, level) {
+                        call("Column", listOfNotNull(spacing(node, "verticalArrangement")), level + 1) {
+                            children(level + 2)
+                        }
+                    }
+                }
+                NodeType.FlowRow, NodeType.FlowColumn -> {
+                    use("foundation.layout.${node.type.name}")
+                    val side = if (node.type == NodeType.FlowRow) "horizontalArrangement"
+                    else "verticalArrangement"
+                    call(node.type.name, listOfNotNull(modifier, spacing(node, side)), level) {
+                        children(level + 1)
+                    }
+                }
+                NodeType.LazyColumn, NodeType.LazyRow -> {
+                    val column = node.type == NodeType.LazyColumn
+                    use("foundation.lazy.${node.type.name}",
+                        "foundation.layout.${if (column) "heightIn" else "widthIn"}", "ui.Modifier")
+                    val bound = if (column) "heightIn" else "widthIn"
+                    val size = "modifier = Modifier" + (chain(node) + ".$bound(max = ${dp(node.maxSize)})")
+                        .joinToString("") { "\n    $it" }
+                    if (node.contentPadding > 0) use("foundation.layout.PaddingValues")
+                    val args = listOfNotNull(
+                        size,
+                        if (node.contentPadding > 0)
+                            "contentPadding = PaddingValues(${dp(node.contentPadding)})" else null,
+                        if (node.reverse) "reverseLayout = true" else null,
+                        spacing(node, if (column) "verticalArrangement" else "horizontalArrangement"),
+                        align(node, if (column) "horizontalAlignment = Alignment.CenterHorizontally"
+                            else "verticalAlignment = Alignment.CenterVertically"))
+                    call(node.type.name, args, level) {
+                        node.children.forEach {
+                            line(level + 1, "item {")
+                            node(it, level + 2)
+                            line(level + 1, "}")
+                        }
+                    }
+                }
+                NodeType.TopAppBar -> {
+                    val name = if (node.centered) "CenterAlignedTopAppBar" else "TopAppBar"
+                    use("material3.$name", "material3.Text", "material3.TextButton")
+                    val container = parseHex(node.containerColor)?.let { "containerColor = ${color(it)}" }
+                    val title = parseHex(node.contentColor)?.let { "titleContentColor = ${color(it)}" }
+                    val colors = listOfNotNull(container, title)
+                    if (colors.isNotEmpty()) use("material3.TopAppBarDefaults")
+                    val action = if (multi && node.target.isNotEmpty()) "navigate(\"${node.target}\")" else ""
+                    val args = listOfNotNull(
+                        "title = { Text(\"${escape(node.text)}\") }",
+                        if (node.navText.isNotEmpty())
+                            "navigationIcon = { TextButton(onClick = {}) { Text(\"${escape(node.navText)}\") } }"
+                        else null,
+                        if (node.actionText.isNotEmpty())
+                            "actions = { TextButton(onClick = { $action }) { Text(\"${escape(node.actionText)}\") } }"
+                        else null,
+                        if (colors.isNotEmpty())
+                            "colors = TopAppBarDefaults.topAppBarColors(${colors.joinToString()})" else null,
+                        modifier)
+                    call(name, args, level)
+                }
+                NodeType.NavigationBar, NodeType.TabRow -> {
+                    val bar = node.type == NodeType.NavigationBar
+                    val labels = node.itemList()
+                    if (labels.isNotEmpty()) {
+                        val outer = if (bar) "NavigationBar" else "PrimaryTabRow"
+                        val item = if (bar) "NavigationBarItem" else "Tab"
+                        use("material3.$outer", "material3.$item", "material3.Text")
+                        val index = node.selected.coerceIn(0, labels.lastIndex)
+                        val v = state(level, "tab", "$index")
+                        val args = listOfNotNull(
+                            if (bar) null else "selectedTabIndex = $v",
+                            parseHex(node.containerColor)?.let { "containerColor = ${color(it)}" },
+                            if (bar) null else parseHex(node.contentColor)?.let { "contentColor = ${color(it)}" },
+                            modifier)
+                        call(outer, args, level) {
+                            labels.forEachIndexed { i, label ->
+                                val go = if (multi && node.linkItems) "; navigate(\"${escape(label)}\")" else ""
+                                call(item, listOfNotNull(
+                                    "selected = $v == $i",
+                                    "onClick = { $v = $i$go }",
+                                    if (bar) "icon = { Text(\"●\") }" else null,
+                                    if (node.disabled) "enabled = false" else null,
+                                    "${if (bar) "label" else "text"} = { Text(\"${escape(label)}\") }"
+                                ), level + 1)
+                            }
+                        }
+                    }
+                }
+                NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet ->
+                    advanced(node, level)
                 NodeType.Image -> {
                     use("foundation.layout.Box", "ui.Alignment", "material3.Text")
                     val args = listOfNotNull(modifier, "contentAlignment = Alignment.Center")

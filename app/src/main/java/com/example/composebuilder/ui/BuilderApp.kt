@@ -2,6 +2,8 @@
 
 package com.example.composebuilder.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import androidx.compose.foundation.layout.Box
@@ -29,13 +31,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun BuilderApp(vm: BuilderViewModel) {
+fun BuilderApp(vm: BuilderViewModel, settings: AppSettings) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var inspecting by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
@@ -97,73 +97,98 @@ fun BuilderApp(vm: BuilderViewModel) {
     }
 
     
+    var nodes by remember { mutableStateOf(false) }
+    var props by rememberSaveable { mutableStateOf(false) }
+    var full by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableFloatStateOf(320f) }
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var configure by remember { mutableStateOf(false) }
+    val density = LocalDensity.current.density
+    val drag = remember(vm) { CanvasDrag(vm) }
+    var dragged by remember { mutableStateOf(false) }
+    LaunchedEffect(drag.type) {
+        if (drag.type != null) { dragged = true; tab = 0 }
+        else if (dragged) { dragged = false; nodes = false }
+    }
     Autosave(vm)
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = drawer.isOpen,
-        drawerContent = {
-            ComponentDrawer { type ->
-                vm.add(type)
-                tab = 0
-                scope.launch { drawer.close() }
-            }
-        }
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(vm.pages[vm.current].name, maxLines = 1) },
-                    navigationIcon = {
-                        TextButton(onClick = { scope.launch { drawer.open() } }) { Text("☰") }
-                    },
-                    actions = {
-                        TextButton(onClick = vm::undo, enabled = vm.canUndo) { Text("↶") }
-                        TextButton(onClick = vm::redo, enabled = vm.canRedo) { Text("↷") }
-                        Button(onClick = { vm.generatePreview(); tab = 3 }) { Text("▶ Run") }
-                        Box {
-                            TextButton(onClick = { menu = true }) { Text("⋮") }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                val actions = listOf<Pair<String, () -> Unit>>(
-                                    "Open project" to { openProject.launch(arrayOf("*/*")) },
-                                    "Save project" to { saveProject.launch("design.json") },
-                                    "Export this screen (.kt)" to {
-                                        exportScreen.launch("${vm.pages[vm.current].name}Screen.kt")
-                                    },
-                                    "Export all screens (.zip)" to { exportZip.launch("screens.zip") }
-                                )
-                                actions.forEach { (label, action) ->
-                                    DropdownMenuItem(
-                                        text = { Text(label) },
-                                        onClick = { menu = false; action() }
-                                    )
-                                }
+    Scaffold(
+        topBar = {
+            Surface(tonalElevation = 2.dp) {
+                Row(
+                    Modifier.statusBarsPadding().fillMaxWidth().padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { nodes = !nodes }) { Text("☰") }
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("Design", "Tree", "Code", "Preview").forEachIndexed { i, title ->
+                            FilterChip(tab == i, {
+                                if (i == 3) vm.generatePreview()
+                                tab = i
+                            }, { Text(title) }, Modifier.padding(end = 4.dp))
+                        }
+                        if (tab < 2) ToolActions(vm, mode) { mode = (mode + 1) % 3 }
+                    }
+                    TextButton(onClick = vm::undo, enabled = vm.canUndo) { Text("↶") }
+                    TextButton(onClick = vm::redo, enabled = vm.canRedo) { Text("↷") }
+                    TextButton(onClick = { props = !props; full = false }) { Text("Props") }
+                    Button(onClick = { vm.generatePreview(); tab = 3 }) { Text("▶ Run") }
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("⋮") }
+                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                            val actions = listOf<Pair<String, () -> Unit>>(
+                                "Open project" to { openProject.launch(arrayOf("*/*")) },
+                                "Save project" to { saveProject.launch("design.json") },
+                                "Export this screen (.kt)" to {
+                                    exportScreen.launch("${vm.pages[vm.current].name}Screen.kt")
+                                },
+                                "Export all screens (.zip)" to { exportZip.launch("screens.zip") },
+                                "Settings" to { configure = true }
+                            )
+                            actions.forEach { (label, action) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                             }
                         }
                     }
-                )
-            }
-        ) { insets ->
-            Column(Modifier.padding(insets).fillMaxSize()) {
-                PrimaryTabRow(selectedTabIndex = tab) {
-                    listOf("Design", "Tree", "Code", "Preview").forEachIndexed { i, title ->
-                        Tab(
-                            selected = tab == i,
-                            onClick = { if (i == 3) vm.generatePreview(); tab = i },
-                            text = { Text(title) }
-                        )
-                    }
-                }
-                when (tab) {
-                    0, 1 -> DesignScreen(vm, tree = tab == 1) { inspecting = true }
-                    2 -> {
-                        ScreenBar(vm)
-                        CodeEditor(vm, Modifier.weight(1f))
-                    }
-                    else -> PreviewPane(vm.previewPages)
                 }
             }
         }
+    ) { insets ->
+        Box(Modifier.padding(insets).fillMaxSize()) {
+            val panelView: @Composable (Modifier, ((Float) -> Unit)?) -> Unit = { modifier, onDrag ->
+                PropertiesPanel(vm, modifier, full, { full = !full }, onDrag, { props = false; full = false })
+            }
+            if (props && full) panelView(Modifier.fillMaxSize(), null)
+            else Row {
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when (tab) {
+                            0, 1 -> DesignScreen(vm, tab == 1, mode, drag) { props = true }
+                            2 -> Column {
+                                ScreenBar(vm)
+                                CodeEditor(vm, Modifier.weight(1f))
+                            }
+                            else -> PreviewPane(vm.previewPages)
+                        }
+                    }
+                    if (props && !settings.panelRight) {
+                        panelView(Modifier.fillMaxWidth().height(panel.dp)) { delta ->
+                            panel = (panel - delta / density).coerceIn(120f, 600f)
+                        }
+                    }
+                }
+                if (props && settings.panelRight) panelView(Modifier.width(320.dp).fillMaxHeight(), null)
+            }
+            if (nodes) {
+                ComponentDrawer(
+                    drag,
+                    onBlock = { node -> vm.insertBlock(node); tab = 0; nodes = false }
+                ) { type -> vm.add(type); tab = 0; nodes = false }
+            }
+        }
     }
-    if (inspecting) InspectorSheet(vm) { inspecting = false }
+    if (configure) SettingsDialog(settings) { configure = false }
 }

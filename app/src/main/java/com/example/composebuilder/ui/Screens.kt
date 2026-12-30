@@ -37,7 +37,7 @@ fun PreviewPane(pages: List<Page>) {
     var name by remember(pages) { mutableStateOf(pages.firstOrNull()?.name.orEmpty()) }
     val page = pages.find { it.name == name } ?: return
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalNavigate provides { to: String -> name = to }) {
+        CompositionLocalProvider(LocalNavigate provides { to: String -> if (pages.any { it.name == to }) name = to }) {
             key(page.name) { RenderNode(page.root) }
         }
     }

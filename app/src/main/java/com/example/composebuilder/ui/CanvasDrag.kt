@@ -44,7 +44,7 @@ internal class CanvasDrag(private val vm: BuilderViewModel) {
         val index = if (parent.type == NodeType.Box) parent.children.size
         else parent.children.count { child ->
             rect(child.id)?.let {
-                if (parent.type == NodeType.Row) it.center.x < point.x
+                if (parent.type == NodeType.Row || parent.type == NodeType.LazyRow) it.center.x < point.x
                 else it.center.y < point.y
             } == true
         }
