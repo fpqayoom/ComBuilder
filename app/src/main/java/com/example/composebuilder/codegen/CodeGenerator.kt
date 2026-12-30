@@ -5,6 +5,7 @@ import com.example.composebuilder.model.NodeType
 import com.example.composebuilder.model.Page
 import com.example.composebuilder.model.UiNode
 import com.example.composebuilder.model.parseHex
+import com.example.composebuilder.renderer.extraModifiers
 import com.example.composebuilder.model.itemList
 import java.util.Locale
 
@@ -15,7 +16,8 @@ object CodeGenerator {
     fun screen(page: Page): String = optIn(Writer(true).screenFile(page))
 
     private fun optIn(code: String) =
-        if ("TopAppBar(" !in code && "ModalBottomSheet(" !in code) code
+        if ("TopAppBar(" !in code && "ModalBottomSheet(" !in code &&
+            "SegmentedButton" !in code) code
         else "@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)\n\n$code"
 
     fun navigation(pages: List<Page>): String = buildString {
@@ -218,6 +220,11 @@ object CodeGenerator {
                     is ModifierOp.MaxWidth -> {
                         use("foundation.layout.widthIn"); ".widthIn(max = ${dp(op.dp)})"
                     }
+                    is ModifierOp.Extra -> extraModifiers[op.name]?.let { spec ->
+                        use(*spec.imports.toTypedArray())
+                        val paint = if (spec.colored) color(parseHex(op.hex) ?: 0xFF888888) else ""
+                        spec.code(op.value, paint)
+                    }
                     is ModifierOp.Weight -> ".weight(${op.value}f)"
                 }
             }.toMutableList()
@@ -260,6 +267,8 @@ object CodeGenerator {
                 } else null,
                 if (node.letterSpacing > 0) "letterSpacing = ${node.letterSpacing}.sp" else null,
                 if (node.lineHeight > 0) "lineHeight = ${node.lineHeight}.sp" else null,
+                if (node.minLines > 1) "minLines = ${node.minLines}" else null,
+                if (node.noWrap) "softWrap = false" else null,
                 if (node.italic) {
                     use("ui.text.font.FontStyle"); "fontStyle = FontStyle.Italic"
                 } else null,
@@ -412,6 +421,74 @@ object CodeGenerator {
             }
         }
 
+        fun text(value: String) = "Text(\"${escape(value)}\")"
+
+        fun dialog(node: UiNode, level: Int) {
+            use("material3.Text")
+            val labels = node.itemList()
+            when (node.type) {
+                NodeType.AlertDialog -> {
+                    use("material3.AlertDialog", "material3.Button", "material3.TextButton")
+                    val v = state(level, "showDialog", "false")
+                    call("Button", listOfNotNull("onClick = { $v = true }", modifierArg(node)), level) {
+                        line(level + 1, text(node.text))
+                    }
+                    line(level, "if ($v) {")
+                    val go = if (multi && node.target.isNotEmpty()) "; navigate(\"${node.target}\")" else ""
+                    call("AlertDialog", listOf(
+                        "onDismissRequest = { $v = false }",
+                        "confirmButton = { TextButton(onClick = { $v = false$go }) { ${text(node.actionText)} } }",
+                        "dismissButton = { TextButton(onClick = { $v = false }) { ${text(node.navText)} } }",
+                        "title = { ${text(node.text)} }",
+                        "text = { ${text(node.placeholder)} }"), level + 1)
+                    line(level, "}")
+                }
+                NodeType.DropdownMenu -> {
+                    use("material3.DropdownMenu", "material3.DropdownMenuItem",
+                        "material3.OutlinedButton", "foundation.layout.Box")
+                    val v = state(level, "menuOpen", "false")
+                    call("Box", listOfNotNull(modifierArg(node)), level) {
+                        call("OutlinedButton", listOf("onClick = { $v = true }"), level + 1) {
+                            line(level + 2, text(node.text + " ▾"))
+                        }
+                        call("DropdownMenu", listOf("expanded = $v", "onDismissRequest = { $v = false }"), level + 1) {
+                            labels.forEach { label ->
+                                val go = if (multi && node.linkItems) "; navigate(\"${escape(label)}\")" else ""
+                                call("DropdownMenuItem", listOf(
+                                    "text = { ${text(label)} }", "onClick = { $v = false$go }"), level + 2)
+                            }
+                        }
+                    }
+                }
+                NodeType.Snackbar -> {
+                    use("material3.Snackbar")
+                    val action = if (node.actionText.isEmpty()) null else {
+                        use("material3.TextButton")
+                        "action = { TextButton(onClick = {}) { ${text(node.actionText)} } }"
+                    }
+                    call("Snackbar", listOfNotNull(modifierArg(node), action), level) {
+                        line(level + 1, text(node.text))
+                    }
+                }
+                NodeType.SegmentedButtons -> if (labels.isNotEmpty()) {
+                    use("material3.SingleChoiceSegmentedButtonRow", "material3.SegmentedButton",
+                        "material3.SegmentedButtonDefaults")
+                    val v = state(level, "segment", "${node.selected.coerceIn(0, labels.lastIndex)}")
+                    call("SingleChoiceSegmentedButtonRow", listOfNotNull(modifierArg(node)), level) {
+                        labels.forEachIndexed { i, label ->
+                            call("SegmentedButton", listOfNotNull(
+                                "selected = $v == $i", "onClick = { $v = $i }",
+                                "shape = SegmentedButtonDefaults.itemShape($i, ${labels.size})",
+                                if (node.disabled) "enabled = false" else null), level + 1) {
+                                line(level + 2, text(label))
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
         fun node(node: UiNode, level: Int) {
             val modifier = modifierArg(node)
             val children = { depth: Int -> node.children.forEach { node(it, depth) } }
@@ -464,12 +541,12 @@ object CodeGenerator {
                         painted, modifier)
                     call(node.type.name, args, level) { call("Text", textArgs(node), level + 1) }
                 }
-                NodeType.FilterChip -> {
-                    use("material3.FilterChip")
-                    val v = state(level, "filter", "false")
+                NodeType.FilterChip, NodeType.ElevatedFilterChip, NodeType.InputChip -> {
+                    use("material3.${node.type.name}")
+                    val v = state(level, "filter", "${node.checked}")
                     val label = "label = { Text(${textArgs(node).joinToString()}) }"
-                    call("FilterChip", listOfNotNull(
-                        "selected = $v", "onClick = { $v = !$v }", label, modifier), level)
+                    call(node.type.name, listOfNotNull(
+                        "selected = $v", "onClick = { $v = !$v }", label, if (node.disabled) "enabled = false" else null, modifier), level)
                 }
                 NodeType.Badge -> {
                     use("material3.Badge")
@@ -477,24 +554,25 @@ object CodeGenerator {
                         call("Text", textArgs(node), level + 1)
                     }
                 }
-                NodeType.AssistChip, NodeType.SuggestionChip -> {
+                NodeType.AssistChip, NodeType.SuggestionChip, NodeType.ElevatedAssistChip, NodeType.ElevatedSuggestionChip -> {
                     use("material3.${node.type.name}")
                     val label = "label = { Text(${textArgs(node).joinToString()}) }"
-                    call(node.type.name, listOfNotNull(click(node), label, modifier), level)
+                    call(node.type.name, listOfNotNull(click(node), label, if (node.disabled) "enabled = false" else null, modifier), level)
                 }
                 NodeType.Slider -> {
                     use("material3.Slider")
                     val v = state(level, "slider", "${node.progress / 100f}f")
-                    call("Slider", listOfNotNull("value = $v", "onValueChange = { $v = it }", modifier), level)
+                    call("Slider", listOfNotNull("value = $v", "onValueChange = { $v = it }",
+                        if (node.steps > 0) "steps = ${node.steps}" else null, modifier), level)
                 }
                 NodeType.RadioButton -> {
                     use("material3.RadioButton")
-                    val v = state(level, "selected", "false")
+                    val v = state(level, "selected", "${node.checked}")
                     call("RadioButton", listOfNotNull("selected = $v", "onClick = { $v = !$v }", modifier), level)
                 }
                 NodeType.LinearProgressIndicator, NodeType.CircularProgressIndicator -> {
                     use("material3.${node.type.name}")
-                    val value = "progress = { ${node.progress / 100f}f }"
+                    val value = if (node.indeterminate) null else "progress = { ${node.progress / 100f}f }"
                     call(node.type.name, listOfNotNull(value, modifier), level)
                 }
                 NodeType.Spacer -> {
@@ -505,7 +583,10 @@ object CodeGenerator {
                 NodeType.Divider, NodeType.VerticalDivider -> {
                     val name = if (node.type == NodeType.Divider) "HorizontalDivider" else "VerticalDivider"
                     use("material3.$name")
-                    call(name, listOfNotNull(modifier), level)
+                    call(name, listOfNotNull(
+                        modifier,
+                        if (node.thickness != 1) "thickness = ${dp(node.thickness)}" else null,
+                        parseHex(node.containerColor)?.let { "color = ${color(it)}" }), level)
                 }
                 NodeType.TextField, NodeType.FilledTextField -> {
                     val field = if (node.type == NodeType.TextField) "OutlinedTextField" else "TextField"
@@ -527,13 +608,13 @@ object CodeGenerator {
                 }
                 NodeType.Switch, NodeType.Checkbox -> {
                     use("material3.${node.type.name}")
-                    val v = state(level, "checked", "false")
+                    val v = state(level, "checked", "${node.checked}")
                     val args = listOfNotNull("checked = $v", "onCheckedChange = { $v = it }", modifier)
                     call(node.type.name, args, level)
                 }
-                NodeType.IconButton -> {
-                    use("material3.IconButton")
-                    call("IconButton", listOfNotNull(click(node), modifier), level) {
+                NodeType.IconButton, NodeType.FilledIconButton, NodeType.FilledTonalIconButton, NodeType.OutlinedIconButton -> {
+                    use("material3.${node.type.name}")
+                    call(node.type.name, listOfNotNull(click(node), if (node.disabled) "enabled = false" else null, modifier), level) {
                         call("Text", textArgs(node), level + 1)
                     }
                 }
@@ -631,6 +712,26 @@ object CodeGenerator {
                 }
                 NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet ->
                     advanced(node, level)
+                NodeType.AlertDialog, NodeType.DropdownMenu, NodeType.Snackbar, NodeType.SegmentedButtons ->
+                    dialog(node, level)
+                NodeType.ListItem -> {
+                    use("material3.ListItem", "material3.Text")
+                    fun slot(name: String, value: String) =
+                        if (value.isEmpty()) null else "$name = { ${text(value)} }"
+                    call("ListItem", listOfNotNull(
+                        "headlineContent = { Text(${textArgs(node).joinToString()}) }",
+                        slot("overlineContent", node.navText),
+                        slot("supportingContent", node.placeholder),
+                        slot("trailingContent", node.actionText), modifier), level)
+                }
+                NodeType.RangeSlider -> {
+                    use("material3.RangeSlider")
+                    val start = node.rangeStart.coerceAtMost(node.progress) / 100f
+                    val v = state(level, "range", "${start}f..${node.progress / 100f}f")
+                    call("RangeSlider", listOfNotNull("value = $v", "onValueChange = { $v = it }",
+                        if (node.steps > 0) "steps = ${node.steps}" else null,
+                        if (node.disabled) "enabled = false" else null, modifier), level)
+                }
                 NodeType.Image -> {
                     use("foundation.layout.Box", "ui.Alignment", "material3.Text")
                     val args = listOfNotNull(modifier, "contentAlignment = Alignment.Center")

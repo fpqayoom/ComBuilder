@@ -101,6 +101,8 @@ private fun buildModifier(
             }
             is ModifierOp.MinWidth -> m.widthIn(min = op.dp.dp)
             is ModifierOp.MaxWidth -> m.widthIn(max = op.dp.dp)
+            is ModifierOp.Extra -> extraModifiers[op.name]?.render?.invoke(
+                m, op.value, parseHex(op.hex)?.let { Color(it) } ?: Color.Gray) ?: m
             is ModifierOp.Weight -> weigh?.invoke(m, op.value) ?: m
         }
     }
@@ -125,6 +127,8 @@ private fun NodeText(node: UiNode, modifier: Modifier = Modifier) {
         textDecoration = if (node.underline) TextDecoration.Underline else null,
         maxLines = if (node.maxLines == 0) Int.MAX_VALUE else node.maxLines,
         overflow = TextOverflow.Ellipsis,
+        minLines = node.minLines,
+        softWrap = !node.noWrap,
         fontWeight = if (node.weight > 0) FontWeight(node.weight)
         else if (node.bold) FontWeight.Bold else null,
         textAlign = listOf(null, TextAlign.Start, TextAlign.Center, TextAlign.End)[node.align],
@@ -219,11 +223,44 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
             colors = ButtonDefaults.buttonColors(
                 containerColor = tint(node.containerColor), contentColor = tint(node.contentColor))) { NodeText(node) }
         NodeType.Spacer -> Spacer(modifier)
+        NodeType.FilledIconButton -> FilledIconButton(onClick = tap, modifier = modifier, enabled = !node.disabled) { NodeText(node) }
+        NodeType.FilledTonalIconButton -> FilledTonalIconButton(onClick = tap, modifier = modifier, enabled = !node.disabled) { NodeText(node) }
+        NodeType.OutlinedIconButton -> OutlinedIconButton(onClick = tap, modifier = modifier, enabled = !node.disabled) { NodeText(node) }
+        NodeType.ElevatedAssistChip -> ElevatedAssistChip(
+            onClick = tap, label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled)
+        NodeType.ElevatedSuggestionChip -> ElevatedSuggestionChip(
+            onClick = tap, label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled)
+        NodeType.ElevatedFilterChip -> {
+            var on by remember(node.id, node.checked) { mutableStateOf(node.checked) }
+            ElevatedFilterChip(on, { if (designer != null) designer.select(node.id) else on = !on },
+                label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled)
+        }
+        NodeType.InputChip -> {
+            var on by remember(node.id, node.checked) { mutableStateOf(node.checked) }
+            InputChip(on, { if (designer != null) designer.select(node.id) else on = !on },
+                label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled)
+        }
+        NodeType.ListItem -> ListItem(
+            headlineContent = { NodeText(node) }, modifier = modifier,
+            overlineContent = if (node.navText.isEmpty()) null else { { Text(node.navText) } },
+            supportingContent = if (node.placeholder.isEmpty()) null else { { Text(node.placeholder) } },
+            trailingContent = if (node.actionText.isEmpty()) null else { { Text(node.actionText) } }
+        )
+        NodeType.RangeSlider -> {
+            val start = node.rangeStart.coerceAtMost(node.progress) / 100f
+            var range by remember(node.id, start, node.progress) {
+                mutableStateOf(start..node.progress / 100f)
+            }
+            RangeSlider(range, { if (designer != null) designer.select(node.id) else range = it },
+                modifier, enabled = !node.disabled, steps = node.steps)
+        }
+        NodeType.AlertDialog, NodeType.DropdownMenu, NodeType.Snackbar, NodeType.SegmentedButtons ->
+            RenderDialog(node, modifier)
         NodeType.Scaffold, NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid, NodeType.HorizontalPager, NodeType.VerticalPager, NodeType.ModalBottomSheet ->
             RenderAdvanced(node, modifier)
         NodeType.LazyColumn, NodeType.LazyRow, NodeType.TopAppBar,
         NodeType.NavigationBar, NodeType.TabRow -> RenderListOrBar(node, modifier)
-        NodeType.IconButton -> IconButton(onClick = tap, modifier = modifier) { NodeText(node) }
+        NodeType.IconButton -> IconButton(onClick = tap, modifier = modifier, enabled = !node.disabled) { NodeText(node) }
         NodeType.Surface -> Surface(
             modifier,
             color = parseHex(node.containerColor)?.let { Color(it) } ?: MaterialTheme.colorScheme.surface,
@@ -252,32 +289,37 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
         ) { NodeText(node) }
         NodeType.SuggestionChip -> SuggestionChip(
             onClick = tap,
-            label = { NodeText(node) }, modifier = modifier
+            label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled
         )
         NodeType.FilterChip -> {
-            var on by remember(node.id) { mutableStateOf(false) }
+            var on by remember(node.id, node.checked) { mutableStateOf(node.checked) }
             FilterChip(on, {
                 if (designer != null) designer.select(node.id) else on = !on
             }, label = { NodeText(node) }, modifier = modifier)
         }
         NodeType.Badge -> Badge(modifier) { NodeText(node) }
-        NodeType.VerticalDivider -> VerticalDivider(modifier)
+        NodeType.VerticalDivider -> VerticalDivider(
+            modifier, node.thickness.dp,
+            parseHex(node.containerColor)?.let { Color(it) } ?: DividerDefaults.color
+        )
         NodeType.Slider -> {
             var value by remember(node.id, node.progress) { mutableStateOf(node.progress / 100f) }
             Slider(value, {
                 if (designer != null) designer.select(node.id) else value = it
-            }, modifier)
+            }, modifier, steps = node.steps)
         }
         NodeType.RadioButton -> {
-            var on by remember(node.id) { mutableStateOf(false) }
+            var on by remember(node.id, node.checked) { mutableStateOf(node.checked) }
             RadioButton(on, {
                 if (designer != null) designer.select(node.id) else on = !on
             }, modifier)
         }
         NodeType.LinearProgressIndicator ->
-            LinearProgressIndicator({ node.progress / 100f }, modifier)
+            if (node.indeterminate) LinearProgressIndicator(modifier)
+            else LinearProgressIndicator({ node.progress / 100f }, modifier)
         NodeType.CircularProgressIndicator ->
-            CircularProgressIndicator({ node.progress / 100f }, modifier)
+            if (node.indeterminate) CircularProgressIndicator(modifier)
+            else CircularProgressIndicator({ node.progress / 100f }, modifier)
         NodeType.FloatingActionButton -> FloatingActionButton(
             onClick = tap, modifier = modifier
         ) { NodeText(node) }
@@ -289,9 +331,12 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
         ) { NodeText(node) }
         NodeType.AssistChip -> AssistChip(
             onClick = tap,
-            label = { NodeText(node) }, modifier = modifier
+            label = { NodeText(node) }, modifier = modifier, enabled = !node.disabled
         )
-        NodeType.Divider -> HorizontalDivider(modifier)
+        NodeType.Divider -> HorizontalDivider(
+            modifier, node.thickness.dp,
+            parseHex(node.containerColor)?.let { Color(it) } ?: DividerDefaults.color
+        )
         NodeType.TextField, NodeType.FilledTextField ->
             Box(modifier, propagateMinConstraints = true) {
                 var value by remember(node.id) { mutableStateOf("") }
@@ -311,7 +356,7 @@ fun RenderNode(node: UiNode, weigh: ((Modifier, Float) -> Modifier)? = null) {
                 }
             }
         NodeType.Switch, NodeType.Checkbox -> {
-            var on by remember(node.id) { mutableStateOf(false) }
+            var on by remember(node.id, node.checked) { mutableStateOf(node.checked) }
             val change: (Boolean) -> Unit = {
                 if (designer != null) designer.select(node.id) else on = it
             }

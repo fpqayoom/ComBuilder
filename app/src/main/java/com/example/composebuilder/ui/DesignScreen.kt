@@ -1,5 +1,10 @@
 package com.example.composebuilder.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import com.example.composebuilder.model.NodeType
 import androidx.compose.foundation.horizontalScroll
@@ -98,7 +103,21 @@ private fun PhoneCanvas(vm: BuilderViewModel, mode: Int, drag: CanvasDrag) {
             Modifier.padding(horizontal = 12.dp),
             style = MaterialTheme.typography.labelMedium
         )
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                // Two fingers zoom; one finger is left for scrolling and dragging
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            zoom = (zoom * event.calculateZoom()).coerceIn(0.25f, 3f)
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+        ) {
           val room = maxWidth
           Box(
             Modifier.fillMaxSize()

@@ -54,10 +54,14 @@ fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
     fontSize = fontSize.coerceIn(8, 96),
     spacing = spacing.coerceIn(0, 200),
     progress = progress.coerceIn(0, 100),
-    maxLines = maxLines.coerceIn(0, 100),
+    maxLines = if (maxLines > 0) maxLines.coerceIn(minLines.coerceIn(1, 20), 100) else 0,
     arrange = arrange.coerceIn(0, 3),
     align = align.coerceIn(0, 3),
     cells = cells.coerceIn(1, 6),
+    minLines = minLines.coerceIn(1, 20),
+    rangeStart = rangeStart.coerceIn(0, 100),
+    steps = steps.coerceIn(0, 50),
+    thickness = thickness.coerceIn(1, 32),
     fabPosition = fabPosition.coerceIn(0, 2),
     selected = selected.coerceIn(0, 20),
     contentPadding = contentPadding.coerceIn(0, 200),
@@ -88,6 +92,7 @@ fun UiNode.sanitized(parent: NodeType? = null): UiNode = copy(
             is ModifierOp.PaddingVertical -> op.copy(dp = op.dp.coerceIn(0, 500))
             is ModifierOp.MinWidth -> op.copy(dp = op.dp.coerceIn(0, 2000))
             is ModifierOp.MaxWidth -> op.copy(dp = op.dp.coerceIn(0, 2000))
+            is ModifierOp.Extra -> op.copy(value = op.value.coerceIn(-1000f, 2000f))
             else -> op
         }
     },

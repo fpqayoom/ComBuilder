@@ -52,7 +52,20 @@ enum class NodeType(val isContainer: Boolean) {
     LazyHorizontalGrid(true),
     HorizontalPager(true),
     VerticalPager(true),
-    ModalBottomSheet(true)
+    ModalBottomSheet(true),
+    AlertDialog(false),
+    DropdownMenu(false),
+    Snackbar(false),
+    SegmentedButtons(false),
+    FilledIconButton(false),
+    FilledTonalIconButton(false),
+    OutlinedIconButton(false),
+    ElevatedAssistChip(false),
+    ElevatedSuggestionChip(false),
+    ElevatedFilterChip(false),
+    InputChip(false),
+    ListItem(false),
+    RangeSlider(false)
 }
 
 /** Applied strictly in list order by both the renderer and the code generator. */
@@ -119,6 +132,10 @@ sealed interface ModifierOp {
     @Serializable @SerialName("maxWidth")
     data class MaxWidth(val dp: Int = 240) : ModifierOp
 
+    /** A modifier described in the renderer's table, looked up by name. */
+    @Serializable @SerialName("extra")
+    data class Extra(val name: String, val value: Float = 0f, val hex: String = "#6750A4") : ModifierOp
+
     /** Valid only when the parent is a Row or Column. */
     @Serializable @SerialName("weight")
     data class Weight(val value: Float = 1f) : ModifierOp
@@ -157,6 +174,13 @@ data class UiNode(
     val maxSize: Int = 400,
     val linkItems: Boolean = false,
     val cells: Int = 2,
+    val checked: Boolean = false,
+    val steps: Int = 0,
+    val thickness: Int = 1,
+    val indeterminate: Boolean = false,
+    val minLines: Int = 1,
+    val noWrap: Boolean = false,
+    val rangeStart: Int = 20,
     val noSwipe: Boolean = false,
     val fabPosition: Int = 2,
     val fullSheet: Boolean = false,
@@ -180,6 +204,15 @@ fun newNode(type: NodeType): UiNode = when (type) {
     NodeType.Column, NodeType.Card -> UiNode(type, spacing = 8)
     NodeType.Row -> UiNode(type, spacing = 8)
     NodeType.Box -> UiNode(type)
+    NodeType.FilledIconButton, NodeType.FilledTonalIconButton, NodeType.OutlinedIconButton -> UiNode(type, text = "★", fontSize = 20)
+    NodeType.ElevatedAssistChip, NodeType.ElevatedSuggestionChip, NodeType.ElevatedFilterChip, NodeType.InputChip -> UiNode(type, text = "Chip")
+    NodeType.ListItem -> UiNode(type, text = "Headline", placeholder = "Supporting text", actionText = "›")
+    NodeType.RangeSlider -> UiNode(type, progress = 80)
+    NodeType.AlertDialog -> UiNode(type, text = "Delete item?",
+        placeholder = "This cannot be undone.", actionText = "Delete", navText = "Cancel")
+    NodeType.DropdownMenu -> UiNode(type, text = "Menu", items = "Edit,Share,Delete")
+    NodeType.Snackbar -> UiNode(type, text = "Message sent", actionText = "Undo")
+    NodeType.SegmentedButtons -> UiNode(type, items = "Day,Week,Month")
     NodeType.Scaffold -> UiNode(type, maxSize = 700)
     NodeType.LazyVerticalGrid, NodeType.LazyHorizontalGrid ->
         UiNode(type, spacing = 8, contentPadding = 8, maxSize = 300)

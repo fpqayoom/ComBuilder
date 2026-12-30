@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.composebuilder.model.*
+import com.example.composebuilder.renderer.extraModifiers
 
 @Composable
 private fun Field(
@@ -52,6 +53,7 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
             if (node.type in listOf(NodeType.Text, NodeType.Button, NodeType.OutlinedButton,
                     NodeType.TextButton, NodeType.FloatingActionButton, NodeType.AssistChip,
                     NodeType.SuggestionChip, NodeType.FilterChip, NodeType.Badge, NodeType.IconButton,
+                    NodeType.FilledIconButton, NodeType.FilledTonalIconButton, NodeType.OutlinedIconButton, NodeType.ElevatedAssistChip, NodeType.ElevatedSuggestionChip, NodeType.ElevatedFilterChip, NodeType.InputChip, NodeType.ListItem,
                     NodeType.ElevatedButton,
                     NodeType.FilledTonalButton,
                     NodeType.SmallFloatingActionButton,
@@ -122,7 +124,7 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
             }
 
             if (node.type.name.endsWith("Button") && !node.type.name.endsWith("FloatingActionButton")
-                && node.type != NodeType.IconButton && node.type != NodeType.RadioButton) {
+                && node.type != NodeType.RadioButton || node.type.name.endsWith("Chip")) {
                 Toggle("Enabled", !node.disabled) { v -> edit { it.copy(disabled = !v) } }
             }
             if (node.type == NodeType.Button || node.type == NodeType.Surface) {
@@ -226,12 +228,87 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
+            if (node.type in listOf(NodeType.Switch, NodeType.Checkbox, NodeType.RadioButton,
+                    NodeType.FilterChip, NodeType.ElevatedFilterChip, NodeType.InputChip)) {
+                Toggle("Checked at start", node.checked) { v -> edit { it.copy(checked = v) } }
+            }
+            if (node.type == NodeType.Slider) {
+                Field("Steps (0 = smooth)", "${node.steps}", node.id, isInt) { v ->
+                    edit { it.copy(steps = v.toInt()) }
+                }
+            }
+            if (node.type.name.endsWith("ProgressIndicator")) {
+                Toggle("Indeterminate", node.indeterminate) { v -> edit { it.copy(indeterminate = v) } }
+            }
+            if (node.type == NodeType.Divider || node.type == NodeType.VerticalDivider) {
+                Field("Thickness (dp)", "${node.thickness}", node.id, isInt) { v ->
+                    edit { it.copy(thickness = v.toInt()) }
+                }
+                Text("Line color ${node.containerColor ?: "default"}")
+                Swatches { hex -> edit { it.copy(containerColor = hex) } }
+            }
+            if (node.type in listOf(NodeType.AlertDialog, NodeType.DropdownMenu, NodeType.Snackbar, NodeType.SegmentedButtons)) {
+                val dialog = node.type == NodeType.AlertDialog
+                val list = node.type == NodeType.DropdownMenu || node.type == NodeType.SegmentedButtons
+                if (node.type != NodeType.SegmentedButtons) {
+                    Field("Title or label", node.text, node.id) { v -> edit { it.copy(text = v) } }
+                }
+                if (list) Field("Items, separated by commas", node.items, "${node.id}-i") { v ->
+                    edit { it.copy(items = v) }
+                }
+                if (dialog) {
+                    Field("Message", node.placeholder, "${node.id}-m") { v -> edit { it.copy(placeholder = v) } }
+                    Field("Dismiss text", node.navText, "${node.id}-d") { v -> edit { it.copy(navText = v) } }
+                    val targets = listOf("") + vm.pages.map { it.name }
+                    Cycle("Confirm opens", listOf("nothing") + targets.drop(1),
+                        targets.indexOf(node.target).coerceAtLeast(0)) { v ->
+                        edit { it.copy(target = targets[v]) }
+                    }
+                }
+                if (dialog || node.type == NodeType.Snackbar) {
+                    Field("Action text", node.actionText, "${node.id}-a") { v -> edit { it.copy(actionText = v) } }
+                }
+                if (node.type == NodeType.DropdownMenu) {
+                    Toggle("Items open screens with same name", node.linkItems) { v ->
+                        edit { it.copy(linkItems = v) }
+                    }
+                }
+                if (node.type == NodeType.SegmentedButtons) {
+                    Field("Selected (0 = first)", "${node.selected}", node.id, isInt) { v ->
+                        edit { it.copy(selected = v.toInt()) }
+                    }
+                    Toggle("Enabled", !node.disabled) { v -> edit { it.copy(disabled = !v) } }
+                }
+            }
+
+            if (node.type == NodeType.ListItem) {
+                Field("Overline", node.navText, "${node.id}-o") { v -> edit { it.copy(navText = v) } }
+                Field("Supporting text", node.placeholder, "${node.id}-p") { v -> edit { it.copy(placeholder = v) } }
+                Field("Trailing text", node.actionText, "${node.id}-t") { v -> edit { it.copy(actionText = v) } }
+            }
+            if (node.type == NodeType.RangeSlider) {
+                Field("Start (0-100)", "${node.rangeStart}", "${node.id}-a", isInt) { v ->
+                    edit { it.copy(rangeStart = v.toInt()) }
+                }
+                Field("End (0-100)", "${node.progress}", "${node.id}-b", isInt) { v ->
+                    edit { it.copy(progress = v.toInt()) }
+                }
+                Field("Steps", "${node.steps}", "${node.id}-c", isInt) { v -> edit { it.copy(steps = v.toInt()) } }
+                Toggle("Enabled", !node.disabled) { v -> edit { it.copy(disabled = !v) } }
+            }
+            if (node.type == NodeType.Text) {
+                Field("Minimum lines", "${node.minLines}", "${node.id}-min", isInt) { v ->
+                    edit { it.copy(minLines = v.toInt()) }
+                }
+                Toggle("Wrap words", !node.noWrap) { v -> edit { it.copy(noWrap = !v) } }
+            }
+
             Text("Modifiers (applied top to bottom)", Modifier.padding(top = 16.dp))
             node.modifiers.forEachIndexed { i, op ->
                 key(node.id, revision, i) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            op::class.simpleName.orEmpty(), Modifier.weight(1f),
+                            title(op), Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         fun swap(j: Int) {
@@ -289,6 +366,14 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                             }
                             Field("End hex", op.end, "$id-end", { parseHex(it) != null }) {
                                 setOp(i, op.copy(end = it))
+                            }
+                        }
+                        is ModifierOp.Extra -> {
+                            val spec = extraModifiers[op.name]
+                            if (spec?.default != null) Field("Value", "${op.value}", id,
+                                { it.toFloatOrNull() != null }) { setOp(i, op.copy(value = it.toFloat())) }
+                            if (spec?.colored == true) {
+                                Swatches { hex -> setOp(i, op.copy(hex = hex)) }
                             }
                         }
                         is ModifierOp.Alpha -> Field("Opacity %", "${op.percent}", id, isInt) {
@@ -366,15 +451,33 @@ fun InspectorContent(vm: BuilderViewModel, modifier: Modifier = Modifier) {
                 add(ModifierOp.Gradient())
                 add(ModifierOp.MinWidth())
                 add(ModifierOp.MaxWidth())
+                extraModifiers.forEach { (name, spec) -> add(ModifierOp.Extra(name, spec.default ?: 0f)) }
                 if (allowsWeight(vm.draftRoot.parentOf(node.id)?.type)) add(ModifierOp.Weight())
             }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                choices.forEach { op ->
-                    TextButton(onClick = { setOps(node.modifiers + op) }) {
-                        Text("+ ${op::class.simpleName}")
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Add modifier", style = MaterialTheme.typography.titleMedium)
+            var query by remember { mutableStateOf("") }
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(),
+                label = { Text("Search modifiers") }, singleLine = true
+            )
+            choices.filter { title(it).contains(query, ignoreCase = true) }
+                .chunked(3).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rowItems.forEach { op ->
+                            OutlinedButton(
+                                onClick = { setOps(node.modifiers + op) },
+                                modifier = Modifier.weight(1f).height(56.dp),
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(4.dp)
+                            ) {
+                                Text(title(op),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                            }
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-            }
         }
 }
 
@@ -398,34 +501,5 @@ private fun Cycle(label: String, names: List<String>, index: Int, onChange: (Int
     }
 }
 
-/** Full ARGB color picker. */
-@Composable
-private fun Swatches(onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    var argb by remember { mutableStateOf(listOf(255f, 103f, 80f, 164f)) }
-    val hex = "#" + argb.joinToString("") { it.toInt().toString(16).padStart(2, '0') }.uppercase()
-    OutlinedButton(onClick = { open = true }) { Text("Pick color") }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        confirmButton = { TextButton(onClick = { onPick(hex); open = false }) { Text("Apply") } },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
-        title = { Text(hex) },
-        text = {
-            Column {
-                Surface(
-                    Modifier.fillMaxWidth().height(56.dp),
-                    color = Color(parseHex(hex)!!),
-                    shape = MaterialTheme.shapes.medium
-                ) {}
-                listOf("Alpha", "Red", "Green", "Blue").forEachIndexed { i, name ->
-                    Text("$name ${argb[i].toInt()}")
-                    Slider(
-                        value = argb[i],
-                        onValueChange = { v -> argb = argb.toMutableList().also { it[i] = v } },
-                        valueRange = 0f..255f
-                    )
-                }
-            }
-        }
-    )
-}
+private fun title(op: ModifierOp) =
+    if (op is ModifierOp.Extra) op.name else op::class.simpleName.orEmpty()
